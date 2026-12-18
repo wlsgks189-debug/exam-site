@@ -158,17 +158,21 @@ window.addEventListener('DOMContentLoaded', () => {
   initPage(() => { loadProjects(); });
 });
 
-document.addEventListener('click', e => { if (e.target.id === 'proj-modal') closeProjModal(); });
+// 상세 창은 바깥을 눌러도 닫히지 않음 (쓰던 마일스톤/기록 날아가지 않게) — ✕ 나 Esc 로 닫기
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('proj-modal').style.display === 'flex') { e.preventDefault(); e.stopPropagation(); closeProjModal(); }
+}, true);
 
 async function loadProjects() {
-  const { data } = await sb.from('long_projects').select('*').eq('user_id', currentUser.id).order('target_date', { ascending: true, nullsFirst: false });
+  const { data, error } = await sb.from('long_projects').select('*').eq('user_id', currentUser.id).order('target_date', { ascending: true, nullsFirst: false });
+  if (error) { document.getElementById('active-proj-list').innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패 — ${escHtml(sqlHint(error))}</div>`; return; }
   allProjects = data || [];
 
   // 카테고리 필터 옵션 갱신
   const cats = [...new Set(allProjects.map(p => p.category).filter(Boolean))];
   const sel = document.getElementById('filter-category');
   const cur = sel.value;
-  sel.innerHTML = '<option value="">전체 카테고리</option>' + cats.map(c => `<option value="${c}" ${c===cur?'selected':''}>${c}</option>`).join('');
+  sel.innerHTML = '<option value="">전체 카테고리</option>' + cats.map(c => `<option value="${escHtml(c)}" ${c===cur?'selected':''}>${escHtml(c)}</option>`).join('');
 
   // 마일스톤 진행률 일괄 조회
   const ids = allProjects.map(p => p.id);
@@ -187,7 +191,7 @@ async function loadProjects() {
 function ddayInfo(target) {
   if (!target) return { text: '', cls: '' };
   const today = new Date(); today.setHours(0,0,0,0);
-  const t = new Date(target); t.setHours(0,0,0,0);
+  const t = ymdToDate(target);
   const diff = Math.round((t - today) / 86400000);
   if (diff === 0) return { text: 'D-Day', cls: 'today' };
   if (diff < 0) return { text: `D+${-diff}`, cls: 'today' };
@@ -203,21 +207,21 @@ function projCardHTML(p) {
   const dd = ddayInfo(p.target_date);
   return `<div class="proj-card">
     <div class="proj-head">
-      <div class="proj-title">${p.title}</div>
-      <span class="proj-cat">${p.category || '기타'}</span>
-      <span class="status-badge status-${p.status}">${STATUS_LABEL[p.status] || p.status}</span>
+      <div class="proj-title">${escHtml(p.title)}</div>
+      <span class="proj-cat">${escHtml(p.category || '기타')}</span>
+      <span class="status-badge status-${escHtml(p.status)}">${escHtml(STATUS_LABEL[p.status] || p.status)}</span>
       ${dd.text ? `<span class="dday-chip ${dd.cls}">${dd.text}</span>` : ''}
     </div>
-    ${p.description ? `<div class="proj-desc">${p.description}</div>` : ''}
+    ${p.description ? `<div class="proj-desc">${escHtml(p.description)}</div>` : ''}
     <div class="proj-progress-row">
       <span class="proj-progress-label">${mc.done}/${mc.total}</span>
       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
     </div>
     <div class="proj-actions">
-      <button class="btn btn-outline btn-sm" onclick="openProjModal('${p.id}')">📂 열기</button>
-      ${p.status !== 'done' ? `<button class="btn btn-outline btn-sm" onclick="completeProject('${p.id}')">✅ 완료</button>` : ''}
-      <button class="btn btn-outline btn-sm" onclick="editProject('${p.id}')">✏️ 수정</button>
-      <button class="btn btn-danger btn-sm" onclick="deleteProject('${p.id}')">🗑</button>
+      <button class="btn btn-outline btn-sm" onclick="openProjModal(${jsArg(p.id)})">📂 열기</button>
+      ${p.status !== 'done' ? `<button class="btn btn-outline btn-sm" onclick="completeProject(${jsArg(p.id)})">✅ 완료</button>` : ''}
+      <button class="btn btn-outline btn-sm" onclick="editProject(${jsArg(p.id)})">✏️ 수정</button>
+      <button class="btn btn-danger btn-sm" onclick="deleteProject(${jsArg(p.id)})">🗑</button>
     </div>
   </div>`;
 }
@@ -263,12 +267,13 @@ async function saveProject() {
   const editId = document.getElementById('proj-edit-id').value;
   if (!title) { showToast('⚠️ 제목을 입력해주세요'); return; }
 
+  const res = editId
+    ? await sb.from('long_projects').update({ title, category, status, start_date, target_date, description }).eq('id', editId)
+    : await sb.from('long_projects').insert({ user_id: currentUser.id, title, category, status, start_date, target_date, description });
+  if (dbFail(res, '저장')) return;
   if (editId) {
-    await sb.from('long_projects').update({ title, category, status, start_date, target_date, description }).eq('id', editId);
     document.getElementById('proj-edit-id').value = '';
     document.getElementById('proj-form-title').textContent = '프로젝트 추가';
-  } else {
-    await sb.from('long_projects').insert({ user_id: currentUser.id, title, category, status, start_date, target_date, description });
   }
   ['proj-title','proj-category','proj-desc-input'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('proj-start').value = '';
@@ -279,7 +284,7 @@ async function saveProject() {
 }
 
 async function editProject(id) {
-  const p = allProjects.find(x => x.id === id);
+  const p = allProjects.find(x => String(x.id) === String(id));
   if (!p) return;
   document.getElementById('proj-edit-id').value = p.id;
   document.getElementById('proj-title').value = p.title;
@@ -294,21 +299,21 @@ async function editProject(id) {
 
 async function deleteProject(id) {
   if (!confirm('프로젝트를 삭제할까요? 마일스톤과 로그도 함께 삭제됩니다.')) return;
-  await sb.from('long_projects').delete().eq('id', id);
+  if (dbFail(await sb.from('long_projects').delete().eq('id', id), '삭제')) return;
   showToast('🗑 삭제됐어요');
   loadProjects();
 }
 
 async function completeProject(id) {
   if (!confirm('프로젝트를 완료 처리할까요? 완료 목록으로 이동합니다.')) return;
-  await sb.from('long_projects').update({ status: 'done' }).eq('id', id);
+  if (dbFail(await sb.from('long_projects').update({ status: 'done' }).eq('id', id), '완료 처리')) return;
   showToast('🎉 완료 처리됐어요!');
   loadProjects();
 }
 
 // ===== 상세 모달 =====
 async function openProjModal(id) {
-  const p = allProjects.find(x => x.id === id);
+  const p = allProjects.find(x => String(x.id) === String(id));
   if (!p) return;
   currentProjId = id;
   document.getElementById('pm-title').textContent = p.title;
@@ -328,7 +333,9 @@ async function openProjModal(id) {
   await Promise.all([loadMilestones(id), loadNotes(id)]);
 }
 
-function closeProjModal() {
+function closeProjModal(force) {
+  const typing = ['ms-input', 'note-input'].some(id => document.getElementById(id).value.trim());
+  if (force !== true && typing && !confirm('입력하던 내용이 저장되지 않았어요. 닫을까요?')) return;
   document.getElementById('proj-modal').style.display = 'none';
   currentProjId = null;
   loadProjects();
@@ -337,20 +344,21 @@ function closeProjModal() {
 async function completeFromModal() {
   if (!currentProjId) return;
   if (!confirm('프로젝트를 완료 처리할까요? 완료 목록으로 이동합니다.')) return;
-  await sb.from('long_projects').update({ status: 'done' }).eq('id', currentProjId);
+  if (dbFail(await sb.from('long_projects').update({ status: 'done' }).eq('id', currentProjId), '완료 처리')) return;
   showToast('🎉 완료 처리됐어요!');
-  closeProjModal();
+  closeProjModal(true);
 }
 
 async function loadMilestones(projectId) {
-  const { data } = await sb.from('project_milestones').select('*').eq('project_id', projectId).order('sort_order').order('created_at');
+  const { data, error } = await sb.from('project_milestones').select('*').eq('project_id', projectId).order('sort_order').order('created_at');
   const el = document.getElementById('ms-list');
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ ${escHtml(sqlHint(error))}</div>`; return; }
   if (!data || !data.length) { el.innerHTML = '<div class="empty">마일스톤이 없습니다</div>'; updateProgressUI(0, 0); return; }
   el.innerHTML = data.map(m => `
     <div class="todo-item ${m.done ? 'done' : ''}">
-      <input type="checkbox" class="todo-check" ${m.done ? 'checked' : ''} onchange="toggleMilestone('${m.id}',this.checked)">
-      <div class="todo-text">${m.content}</div>
-      <button class="btn btn-danger btn-sm" onclick="deleteMilestone('${m.id}')" style="padding:.2rem .4rem">🗑</button>
+      <input type="checkbox" class="todo-check" ${m.done ? 'checked' : ''} onchange="toggleMilestone(${jsArg(m.id)},this.checked)">
+      <div class="todo-text">${escHtml(m.content)}</div>
+      <button class="btn btn-danger btn-sm" onclick="deleteMilestone(${jsArg(m.id)})" style="padding:.2rem .4rem">🗑</button>
     </div>`).join('');
   const done = data.filter(m => m.done).length;
   updateProgressUI(done, data.length);
@@ -365,30 +373,32 @@ async function addMilestone() {
   const input = document.getElementById('ms-input');
   const content = input.value.trim();
   if (!content || !currentProjId) return;
-  await sb.from('project_milestones').insert({ project_id: currentProjId, content });
+  if (dbFail(await sb.from('project_milestones').insert({ project_id: currentProjId, content }), '마일스톤 추가')) return;
   input.value = '';
   loadMilestones(currentProjId);
 }
 
 async function toggleMilestone(id, done) {
-  await sb.from('project_milestones').update({ done, done_at: done ? new Date().toISOString() : null }).eq('id', id);
+  dbFail(await sb.from('project_milestones').update({ done, done_at: done ? new Date().toISOString() : null }).eq('id', id), '체크');
   loadMilestones(currentProjId);
 }
 
 async function deleteMilestone(id) {
-  await sb.from('project_milestones').delete().eq('id', id);
+  if (!confirm('이 마일스톤을 삭제할까요?')) return;
+  if (dbFail(await sb.from('project_milestones').delete().eq('id', id), '삭제')) return;
   loadMilestones(currentProjId);
 }
 
 async function loadNotes(projectId) {
-  const { data } = await sb.from('project_notes').select('*').eq('project_id', projectId).order('created_at', { ascending: false });
+  const { data, error } = await sb.from('project_notes').select('*').eq('project_id', projectId).order('created_at', { ascending: false });
   const el = document.getElementById('note-list');
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ ${escHtml(sqlHint(error))}</div>`; return; }
   if (!data || !data.length) { el.innerHTML = '<div class="empty">기록이 없습니다</div>'; return; }
   el.innerHTML = data.map(n => `
     <div class="note-item">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem">
-        <div class="note-text">${n.content}</div>
-        <button class="btn btn-danger btn-sm" onclick="deleteNote('${n.id}')" style="padding:.15rem .4rem;flex-shrink:0">🗑</button>
+        <div class="note-text">${escHtml(n.content)}</div>
+        <button class="btn btn-danger btn-sm" onclick="deleteNote(${jsArg(n.id)})" style="padding:.15rem .4rem;flex-shrink:0">🗑</button>
       </div>
       <div class="note-time">${fmtDateTime(n.created_at)}</div>
     </div>`).join('');
@@ -398,14 +408,14 @@ async function addNote() {
   const input = document.getElementById('note-input');
   const content = input.value.trim();
   if (!content || !currentProjId) return;
-  await sb.from('project_notes').insert({ project_id: currentProjId, content });
+  if (dbFail(await sb.from('project_notes').insert({ project_id: currentProjId, content }), '기록 추가')) return;
   input.value = '';
   loadNotes(currentProjId);
 }
 
 async function deleteNote(id) {
   if (!confirm('이 기록을 삭제할까요?')) return;
-  await sb.from('project_notes').delete().eq('id', id);
+  if (dbFail(await sb.from('project_notes').delete().eq('id', id), '삭제')) return;
   loadNotes(currentProjId);
 }
 

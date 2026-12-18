@@ -181,16 +181,17 @@ async function logout() {
 function showAlert(elId, msg, type) {
   const el = document.getElementById(elId);
   if (el) {
-    el.innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
+    el.innerHTML = `<div class="alert alert-${type}">${escHtml(msg)}</div>`;
     setTimeout(() => { if (el) el.innerHTML = ''; }, 4000);
   }
 }
 
-function showToast(msg) {
+function showToast(msg, ms) {
   const t = document.getElementById('toast');
   if (!t) return;
   t.textContent = msg; t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2500);
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove('show'), ms || 2500);
 }
 
 function formatSize(b) {
@@ -200,6 +201,23 @@ function formatSize(b) {
   return (b / 1048576).toFixed(1) + ' MB';
 }
 
+// 자료실(exam-zips) 의 zip 파일 전부 가져오기 — 한 번에 100개까지만 오는 걸 나눠서 끝까지 받음
+async function listAllZips() {
+  const out = [], size = 1000;
+  for (let offset = 0; offset < 20000; offset += size) {
+    const { data, error } = await sb.storage.from('exam-zips').list('', { limit: size, offset, sortBy: { column: 'created_at', order: 'desc' } });
+    if (error) return { data: out, error };
+    (data || []).forEach(f => { if (f && f.name && /\.zip$/i.test(f.name)) out.push(f); });
+    if (!data || data.length < size) break;
+  }
+  return { data: out, error: null };
+}
+// 파일을 받을 때 보여줄 이름 (업로드할 때의 원래 이름이 있으면 그걸로)
+function zipDisplayName(meta, key) {
+  let n = (meta && meta.display_name) || key || 'file.zip';
+  if (!/\.zip$/i.test(n)) n += '.zip';
+  return n;
+}
 function toSafeName(str) {
   return str.replace(/[^a-zA-Z0-9\-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/, '');
 }
@@ -247,6 +265,24 @@ function svgIcon(name, size) {
 // 사용자가 입력한 글자를 화면에 넣을 때 사용 (HTML 로 해석되지 않게)
 function escHtml(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// onclick="fn(${jsArg(x)})" 처럼 HTML 속성 안의 JS 문자열 인자로 넣을 때 (따옴표·<> 가 있어도 안 깨짐)
+function jsArg(v) { return escHtml(JSON.stringify(String(v == null ? '' : v))); }
+// 링크 주소 정리: http(s)·mailto·tel 만 허용 (javascript: 같은 건 막음), 주소만 적었으면 https:// 붙임
+function safeUrl(u) {
+  u = String(u == null ? '' : u).trim();
+  if (!u) return '#';
+  if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
+  if (/^[a-z][a-z0-9+.\-]*:/i.test(u)) return '#';
+  return 'https://' + u.replace(/^\/+/, '');
+}
+// DB 쓰기 결과 확인: 실패면 이유를 토스트로 알려주고 true (사용: if (dbFail(await sb.from(...)..., '저장')) return;)
+function dbFail(res, what) {
+  const e = res && res.error;
+  if (!e) return false;
+  console.error(e);
+  showToast(`⚠️ ${what || '저장'} 실패 — ${sqlHint(e) || '잠시 후 다시 해 주세요'}`, 5000);
+  return true;
 }
 
 // ===== 메뉴 정의 (여기 한 곳만 고치면 사이드바 / 하단 탭 / 더보기 모두 바뀜) =====
@@ -402,6 +438,8 @@ function openQuickAdd(prefill) {
   qaLoadProjects();
 }
 function closeQuickAdd() { const el = $id('qa-overlay'); if (el) overlayClose(el); }
+// 바깥을 눌렀을 때: 쓰던 글이 있으면 물어보고 닫음
+function qaOutside() { const t = $id('qa-text'); if (t && t.value.trim() && !confirm('입력하던 할일이 있어요. 닫을까요?')) return; closeQuickAdd(); }
 function qaKey(e) {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); qaSubmit(); }
 }
@@ -784,6 +822,8 @@ function sqlHint(err) {
   const code = String(err && err.code || '');
   const all = m + ' ' + code;
   if (!m && !code) return '';
+  if (/display_name/i.test(all) && /(column|schema cache|PGRST204)/i.test(all)) return '컬럼이 없어요 → Supabase에서 10번 SQL(파일 원래 이름)을 실행해 주세요.';
+  if (/column/i.test(all) && /subject_modes/i.test(all)) return '컬럼이 없어요 → Supabase에서 09번 SQL(과목 통합 설정)을 실행해 주세요.';
   if (/column/i.test(all) && /kinds|kind_dates|\bkind\b/i.test(all)) return '컬럼이 없어요 → Supabase에서 08번 SQL(필기·실기 구분)을 실행해 주세요.';
   if (/column/i.test(all) && /subjects|status|done_at|group_name|\blink\b|\bsubject\b/i.test(all)) return '컬럼이 없어요 → Supabase에서 07번 SQL(시험 회차)을 실행해 주세요.';
   if (/(exam_items|exam_schedules|checklist_)/i.test(all) && /(does not exist|schema cache|PGRST205|42P01)/i.test(all)) return '테이블을 못 찾았어요 → 07번 SQL을 아직 안 돌렸다면 실행해 주세요. 이미 돌렸다면 SQL Editor에서 notify pgrst, \'reload schema\'; 를 한 번 실행한 뒤 새로고침해 보세요.';
@@ -793,7 +833,7 @@ function sqlHint(err) {
 }
 
 // ===== 시험 회차 공통 (필기 / 실기) =====
-const EXAM_KINDS = ['필기', '실기'];
+const EXAM_KINDS = ['필기', '실기', '통합'];   // 통합 = 필기·실기를 한 번에 보는 과목(AH·VI 등)
 function ymdToDate(str) { const [y, m, d] = String(str).slice(0, 10).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); }
 // 회차의 시험일 목록 [{ kind, date }] — 날짜순. 구분별 날짜가 없으면 예전 방식(exam_date 하나)으로 처리
 function examDates(r) {
@@ -856,7 +896,7 @@ function extraOverlaysHtml() {
   return `
   <button type="button" class="fab" onclick="openQuickAdd()" aria-label="빠른 추가">${svgIcon('plus', 26)}</button>
 
-  <div class="sheet-overlay center-md" id="qa-overlay" onclick="if(event.target===this)closeQuickAdd()">
+  <div class="sheet-overlay center-md" id="qa-overlay" onclick="if(event.target===this)qaOutside()">
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="qa-title">
       <div class="sheet-handle"></div>
       <div class="sheet-head">

@@ -136,7 +136,12 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-document.addEventListener('click', e => { if (e.target.id === 'edit-modal') closeEditModal(); });
+// 편집 창은 바깥을 눌러도 닫히지 않음 (쓰던 내용 날아가지 않게) — 취소 버튼이나 Esc 로 닫기
+let editSnapshot = '';
+function editState() { return ['edit-todo-text','edit-todo-start','edit-todo-end','edit-todo-priority','edit-todo-project'].map(id => document.getElementById(id).value).join('\u0001'); }
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('edit-modal').style.display === 'flex') { e.preventDefault(); e.stopPropagation(); closeEditModal(); }
+}, true);
 
 async function initTodo() {
   const today = new Date();
@@ -157,13 +162,13 @@ async function loadProjectOptions() {
     .eq('user_id', currentUser.id).in('status', ['planning', 'active']).order('title');
   projectMap = {};
   (data || []).forEach(p => projectMap[p.id] = p.title);
-  const opts = '<option value="">없음</option>' + (data || []).map(p => `<option value="${p.id}">${p.title}</option>`).join('');
+  const opts = '<option value="">없음</option>' + (data || []).map(p => `<option value="${escHtml(p.id)}">${escHtml(p.title)}</option>`).join('');
   const addSel = document.getElementById('todo-project');
   const editSel = document.getElementById('edit-todo-project');
   if (addSel) addSel.innerHTML = opts;
   if (editSel) editSel.innerHTML = opts;
   const filterSel = document.getElementById('todo-project-filter');
-  if (filterSel) filterSel.innerHTML = '<option value="">전체 프로젝트</option>' + (data || []).map(p => `<option value="${p.id}">${p.title}</option>`).join('');
+  if (filterSel) filterSel.innerHTML = '<option value="">전체 프로젝트</option>' + (data || []).map(p => `<option value="${escHtml(p.id)}">${escHtml(p.title)}</option>`).join('');
 }
 
 function initTimeSelects(startId, endId) {
@@ -184,7 +189,7 @@ async function loadTodos() {
   if (!dateVal) return;
   const [y, m, d] = dateVal.split('-');
   const days = ['일','월','화','수','목','금','토'];
-  document.getElementById('todo-date-label').textContent = `${y}년 ${m}월 ${d}일 (${days[new Date(dateVal).getDay()]}) 할일`;
+  document.getElementById('todo-date-label').textContent = `${y}년 ${m}월 ${d}일 (${days[ymdToDate(dateVal).getDay()]}) 할일`;
 
   const projectFilter = document.getElementById('todo-project-filter')?.value;
   let query = sb.from('todos').select('*')
@@ -192,9 +197,10 @@ async function loadTodos() {
     .order('start_time', { ascending: true, nullsFirst: false })
     .order('created_at', { ascending: true });
   if (projectFilter) query = query.eq('project_id', projectFilter);
-  const { data } = await query;
+  const { data, error } = await query;
 
   const el = document.getElementById('todo-list');
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패 — ${escHtml(sqlHint(error))}</div>`; return; }
   if (!data || !data.length) {
     el.innerHTML = '<div class="empty">할일이 없습니다</div>';
     document.getElementById('todo-stats').textContent = '';
@@ -216,20 +222,20 @@ async function loadTodos() {
     const timeStr = t.start_time ? `${t.start_time}${t.end_time ? ' ~ ' + t.end_time : ''}` : '';
     const projName = t.project_id ? projectMap[t.project_id] : null;
     return `<div class="todo-item ${t.done ? 'done' : ''}" style="border-left:3px solid ${p.color}">
-      <input type="checkbox" class="todo-check" ${t.done ? 'checked' : ''} onchange="toggleTodo('${t.id}',this.checked)">
+      <input type="checkbox" class="todo-check" ${t.done ? 'checked' : ''} onchange="toggleTodo(${jsArg(t.id)},this.checked)">
       <div style="flex:1;min-width:0">
-        <div class="todo-text">${t.text}</div>
+        <div class="todo-text">${escHtml(t.text)}</div>
         <div style="display:flex;gap:.5rem;margin-top:3px;flex-wrap:wrap">
           <span style="font-size:.7rem;color:${p.color}">${p.label}</span>
           ${timeStr ? `<span style="font-size:.7rem;color:var(--text-muted)">⏰ ${timeStr}</span>` : ''}
-          ${projName ? `<span style="font-size:.7rem;color:var(--accent)">🚀 ${projName}</span>` : ''}
+          ${projName ? `<span style="font-size:.7rem;color:var(--accent)">🚀 ${escHtml(projName)}</span>` : ''}
           ${t.done ? `<span style="font-size:.7rem;color:var(--text-muted)">✅ ${fmtTime(t.done_at)}</span>` : ''}
         </div>
       </div>
       <div style="display:flex;gap:.3rem">
-        ${!t.done ? `<button class="btn btn-outline btn-sm" onclick="moveTodo('${t.id}','tomorrow')" style="padding:.2rem .4rem" title="내일로">→</button>` : ''}
-        <button class="btn btn-outline btn-sm" onclick="editTodo('${t.id}')" style="padding:.2rem .4rem">✏️</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteTodo('${t.id}')" style="padding:.2rem .4rem">🗑</button>
+        ${!t.done ? `<button class="btn btn-outline btn-sm" onclick="moveTodo(${jsArg(t.id)},'tomorrow')" style="padding:.2rem .4rem" title="내일로">→</button>` : ''}
+        <button class="btn btn-outline btn-sm" onclick="editTodo(${jsArg(t.id)})" style="padding:.2rem .4rem">✏️</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteTodo(${jsArg(t.id)})" style="padding:.2rem .4rem">🗑</button>
       </div>
     </div>`;
   }).join('');
@@ -248,7 +254,8 @@ async function addTodo() {
     project_id: document.getElementById('todo-project').value || null,
     done: false
   });
-  if (!error) {
+  if (dbFail({ error }, '할일 추가')) return;
+  {
     input.value = ''; input.style.height = 'auto';
     document.getElementById('todo-start').value = '';
     document.getElementById('todo-end').value = '';
@@ -260,20 +267,21 @@ async function addTodo() {
 }
 
 async function toggleTodo(id, done) {
-  await sb.from('todos').update({ done, done_at: done ? new Date().toISOString() : null }).eq('id', id);
+  if (dbFail(await sb.from('todos').update({ done, done_at: done ? new Date().toISOString() : null }).eq('id', id), '완료 표시')) { loadTodos(); return; }
   await Promise.all([loadTodos(), loadHistory(), loadIncompleteTodos()]);
   if (done) showToast('🎉 완료! 히스토리에 기록됐어요');
 }
 
 async function deleteTodo(id) {
   if (!confirm('할일을 삭제할까요?')) return;
-  await sb.from('todos').delete().eq('id', id);
-  await loadTodos();
+  if (dbFail(await sb.from('todos').delete().eq('id', id), '삭제')) return;
+  await Promise.all([loadTodos(), loadIncompleteTodos(), loadHistory()]);
+  showToast('🗑 삭제됐어요');
 }
 
 async function editTodo(id) {
-  const { data } = await sb.from('todos').select('*').eq('id', id).single();
-  if (!data) return;
+  const { data, error } = await sb.from('todos').select('*').eq('id', id).single();
+  if (dbFail({ error }, '불러오기') || !data) return;
   document.getElementById('edit-todo-id').value = data.id;
   document.getElementById('edit-todo-text').value = data.text;
   document.getElementById('edit-todo-priority').value = data.priority || 'medium';
@@ -282,25 +290,32 @@ async function editTodo(id) {
   document.getElementById('edit-todo-start').value = data.start_time || '';
   document.getElementById('edit-todo-end').value = data.end_time || '';
   document.getElementById('edit-modal').style.display = 'flex';
+  editSnapshot = editState();
+  const ta = document.getElementById('edit-todo-text');
+  ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; ta.focus();
 }
 
 async function saveTodoEdit() {
   const id = document.getElementById('edit-todo-id').value;
   const text = document.getElementById('edit-todo-text').value.trim();
   if (!text) { showToast('⚠️ 내용을 입력해주세요'); return; }
-  await sb.from('todos').update({
+  const res = await sb.from('todos').update({
     text,
     priority: document.getElementById('edit-todo-priority').value,
     start_time: document.getElementById('edit-todo-start').value || null,
     end_time: document.getElementById('edit-todo-end').value || null,
     project_id: document.getElementById('edit-todo-project').value || null,
   }).eq('id', id);
-  closeEditModal();
-  await loadTodos();
+  if (dbFail(res, '수정')) return;
+  closeEditModal(true);
+  await Promise.all([loadTodos(), loadIncompleteTodos(), loadHistory()]);
   showToast('✅ 수정됐어요!');
 }
 
-function closeEditModal() { document.getElementById('edit-modal').style.display = 'none'; }
+function closeEditModal(force) {
+  if (force !== true && editState() !== editSnapshot && !confirm('수정한 내용이 저장되지 않았어요. 닫을까요?')) return;
+  document.getElementById('edit-modal').style.display = 'none';
+}
 
 // 미완료 할일
 async function loadIncompleteTodos() {
@@ -319,13 +334,13 @@ async function loadIncompleteTodos() {
     const p = PRIORITY[t.priority || 'medium'];
     return `<div class="todo-item" style="border-left:3px solid ${p.color}">
       <div style="flex:1;min-width:0">
-        <div class="todo-text">${t.text}</div>
-        <div style="font-size:.72rem;color:var(--text-muted);margin-top:2px">${y}년 ${m}월 ${d}일 (${days[new Date(t.date).getDay()]}) · <span style="color:${p.color}">${p.label}</span></div>
+        <div class="todo-text">${escHtml(t.text)}</div>
+        <div style="font-size:.72rem;color:var(--text-muted);margin-top:2px">${y}년 ${m}월 ${d}일 (${days[ymdToDate(t.date).getDay()]}) · <span style="color:${p.color}">${p.label}</span></div>
       </div>
       <div style="display:flex;gap:.3rem;flex-shrink:0">
-        <button class="btn btn-success btn-sm" onclick="moveTodo('${t.id}','today')" style="padding:.25rem .5rem;font-size:.72rem">오늘로</button>
-        <button class="btn btn-outline btn-sm" onclick="moveTodo('${t.id}','tomorrow')" style="padding:.25rem .5rem;font-size:.72rem">내일로</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteTodo('${t.id}')" style="padding:.25rem .5rem;font-size:.72rem">🗑</button>
+        <button class="btn btn-success btn-sm" onclick="moveTodo(${jsArg(t.id)},'today')" style="padding:.25rem .5rem;font-size:.72rem">오늘로</button>
+        <button class="btn btn-outline btn-sm" onclick="moveTodo(${jsArg(t.id)},'tomorrow')" style="padding:.25rem .5rem;font-size:.72rem">내일로</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteTodo(${jsArg(t.id)})" style="padding:.25rem .5rem;font-size:.72rem">🗑</button>
       </div>
     </div>`;
   }).join('');
@@ -336,7 +351,7 @@ async function moveTodo(id, when) {
   let target = new Date(today);
   if (when === 'tomorrow') target.setDate(target.getDate() + 1);
   const dateStr = `${target.getFullYear()}-${String(target.getMonth()+1).padStart(2,'0')}-${String(target.getDate()).padStart(2,'0')}`;
-  await sb.from('todos').update({ date: dateStr }).eq('id', id);
+  if (dbFail(await sb.from('todos').update({ date: dateStr }).eq('id', id), '이동')) return;
   showToast(`✅ ${when === 'today' ? '오늘' : '내일'}로 이동됐어요!`);
   await Promise.all([loadTodos(), loadIncompleteTodos()]);
 }
@@ -353,13 +368,13 @@ async function moveAllToDate(when) {
   else if (when === 'custom') {
     const dateStr = document.getElementById('move-target-date')?.value;
     if (!dateStr) { showToast('⚠️ 날짜를 선택해주세요'); return; }
-    target = new Date(dateStr);
+    target = ymdToDate(dateStr);
   }
   const dateStr = `${target.getFullYear()}-${String(target.getMonth()+1).padStart(2,'0')}-${String(target.getDate()).padStart(2,'0')}`;
   const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
   const { data } = await sb.from('todos').select('id').eq('user_id', currentUser.id).eq('done', false).lt('date', todayStr);
   if (!data || !data.length) { showToast('이동할 할일이 없습니다'); return; }
-  await sb.from('todos').update({ date: dateStr }).in('id', data.map(t => t.id));
+  if (dbFail(await sb.from('todos').update({ date: dateStr }).in('id', data.map(t => t.id)), '이동')) return;
   showToast(`✅ ${data.length}개 할일이 이동됐어요!`);
   document.getElementById('move-date-picker').style.display = 'none';
   await Promise.all([loadTodos(), loadIncompleteTodos()]);
@@ -381,8 +396,8 @@ async function loadHistory() {
       g.items.forEach(t => { if (!dayGroups[t.date]) dayGroups[t.date] = []; dayGroups[t.date].push(t); });
       const daysHTML = Object.entries(dayGroups).sort(([a],[b]) => b.localeCompare(a)).map(([date, items]) => {
         const [y, m, d] = date.split('-');
-        return `<div class="history-day"><div class="history-day-title">📅 ${d}일 (${days[new Date(date).getDay()]}) — ${items.length}건</div>
-          ${items.map(t => { const p = PRIORITY[t.priority || 'medium']; return `<div class="history-item"><span style="color:${p.color};font-size:.8rem">${p.label.split(' ')[0]}</span><span class="history-text">${t.text}</span><span class="history-time">${t.start_time || ''} ${fmtTime(t.done_at)}</span></div>`; }).join('')}
+        return `<div class="history-day"><div class="history-day-title">📅 ${d}일 (${days[ymdToDate(date).getDay()]}) — ${items.length}건</div>
+          ${items.map(t => { const p = PRIORITY[t.priority || 'medium']; return `<div class="history-item"><span style="color:${p.color};font-size:.8rem">${p.label.split(' ')[0]}</span><span class="history-text">${escHtml(t.text)}</span><span class="history-time">${t.start_time || ''} ${fmtTime(t.done_at)}</span></div>`; }).join('')}
         </div>`;
       }).join('');
       return `<div class="history-month"><div class="history-month-title" onclick="toggleMonth('${key}')">📆 ${g.year}년 ${g.month}월<span class="history-count">${g.items.length}건 완료</span><span class="history-arrow" id="arrow-${key}">▼</span></div><div class="history-month-body" id="month-${key}">${daysHTML}</div></div>`;
@@ -392,8 +407,8 @@ async function loadHistory() {
     data.forEach(t => { if (!groups[t.date]) groups[t.date] = []; groups[t.date].push(t); });
     el.innerHTML = Object.entries(groups).sort(([a],[b]) => b.localeCompare(a)).map(([date, items]) => {
       const [y, m, d] = date.split('-');
-      return `<div class="history-day" style="margin-bottom:.8rem"><div class="history-day-title">📅 ${y}년 ${m}월 ${d}일 (${days[new Date(date).getDay()]}) — ${items.length}건</div>
-        ${items.map(t => { const p = PRIORITY[t.priority || 'medium']; return `<div class="history-item"><span style="color:${p.color};font-size:.8rem">${p.label.split(' ')[0]}</span><span class="history-text">${t.text}</span><span class="history-time">${t.start_time || ''} ${fmtTime(t.done_at)}</span></div>`; }).join('')}
+      return `<div class="history-day" style="margin-bottom:.8rem"><div class="history-day-title">📅 ${y}년 ${m}월 ${d}일 (${days[ymdToDate(date).getDay()]}) — ${items.length}건</div>
+        ${items.map(t => { const p = PRIORITY[t.priority || 'medium']; return `<div class="history-item"><span style="color:${p.color};font-size:.8rem">${p.label.split(' ')[0]}</span><span class="history-text">${escHtml(t.text)}</span><span class="history-time">${t.start_time || ''} ${fmtTime(t.done_at)}</span></div>`; }).join('')}
       </div>`;
     }).join('');
   }
@@ -450,17 +465,18 @@ async function loadGcal() {
   const tMin = new Date(gy, gm - 1, gd, 0, 0, 0).toISOString();
   const tMax = new Date(gy, gm - 1, gd + 1, 0, 0, 0).toISOString();
   try {
-    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events?key=${apiKey}&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}&singleEvents=true&orderBy=startTime`);
+    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events?key=${encodeURIComponent(apiKey)}&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}&singleEvents=true&orderBy=startTime`);
     if (!res.ok) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패.<br><button class="btn btn-outline btn-sm" style="margin-top:.5rem" onclick="showGcalSetup()">설정 변경</button></div>`; return; }
     const data = await res.json();
-    if (!data.items || !data.items.length) { el.innerHTML = '<div class="empty">오늘 일정이 없습니다</div>'; return; }
+    if (!data.items || !data.items.length) { el.innerHTML = '<div class="empty">이 날 일정이 없습니다</div>'; return; }
     el.innerHTML = data.items.map(ev => {
-      const s = ev.start.dateTime ? new Date(ev.start.dateTime) : null;
-      const e = ev.end.dateTime ? new Date(ev.end.dateTime) : null;
-      const t = s ? `${String(s.getHours()).padStart(2,'0')}:${String(s.getMinutes()).padStart(2,'0')} ~ ${String(e.getHours()).padStart(2,'0')}:${String(e.getMinutes()).padStart(2,'0')}` : '종일';
-      return `<div class="gcal-item"><div class="gcal-time">${t}</div><div class="gcal-title">${ev.summary || '(제목 없음)'}</div>${ev.description ? `<div style="font-size:.75rem;color:var(--text-muted);margin-top:.2rem">${ev.description}</div>` : ''}</div>`;
+      const s = ev.start && ev.start.dateTime ? new Date(ev.start.dateTime) : null;
+      const e = ev.end && ev.end.dateTime ? new Date(ev.end.dateTime) : null;
+      const hm = d => `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+      const t = s ? hm(s) + (e ? ' ~ ' + hm(e) : '') : '종일';
+      return `<div class="gcal-item"><div class="gcal-time">${t}</div><div class="gcal-title">${escHtml(ev.summary || '(제목 없음)')}</div>${ev.description ? `<div style="font-size:.75rem;color:var(--text-muted);margin-top:.2rem;white-space:pre-wrap;word-break:break-word">${escHtml(String(ev.description).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''))}</div>` : ''}</div>`;
     }).join('');
-  } catch (e) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 오류: ${e.message}</div>`; }
+  } catch (e) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 오류: ${escHtml(e && e.message)}</div>`; }
 }
 </script>
 </body>

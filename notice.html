@@ -50,26 +50,27 @@ window.addEventListener('DOMContentLoaded', () => {
 
 async function loadNotices() {
   const filter = document.getElementById('notice-filter').value;
-  const { data } = await sb.from('notices').select('*').eq('user_id', currentUser.id).order('category').order('created_at');
+  const { data, error } = await sb.from('notices').select('*').eq('user_id', currentUser.id).order('category').order('created_at');
+  if (error) { document.getElementById('notice-list').innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패 — ${escHtml(sqlHint(error))}</div>`; return; }
   const sel = document.getElementById('notice-filter');
   const cats = [...new Set((data||[]).map(n => n.category))];
   const cur = sel.value;
-  sel.innerHTML = '<option value="">전체 카테고리</option>' + cats.map(c => `<option value="${c}" ${c===cur?'selected':''}>${c}</option>`).join('');
+  sel.innerHTML = '<option value="">전체 카테고리</option>' + cats.map(c => `<option value="${escHtml(c)}" ${c===cur?'selected':''}>${escHtml(c)}</option>`).join('');
   const filtered = filter ? (data||[]).filter(n => n.category === filter) : (data||[]);
   const el = document.getElementById('notice-list');
   if (!filtered.length) { el.innerHTML = '<div class="empty">공지사항이 없습니다</div>'; return; }
   el.innerHTML = filtered.map(n => `
     <div class="notice-item">
       <div class="notice-header">
-        <span class="notice-cat">${n.category}</span>
+        <span class="notice-cat">${escHtml(n.category)}</span>
         <div style="display:flex;gap:.35rem">
-          <button class="btn btn-outline btn-sm" onclick="editNotice('${n.id}')" style="padding:.2rem .4rem">✏️</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteNotice('${n.id}')" style="padding:.2rem .4rem">🗑</button>
+          <button class="btn btn-outline btn-sm" onclick="editNotice(${jsArg(n.id)})" style="padding:.2rem .4rem">✏️</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteNotice(${jsArg(n.id)})" style="padding:.2rem .4rem">🗑</button>
         </div>
       </div>
-      <div class="notice-title">${n.title}</div>
-      <div class="notice-body" id="notice-body-${n.id}">${n.content}</div>
-      <button class="btn btn-copy btn-sm" onclick="copyNotice('${n.id}')" style="width:100%;justify-content:center">📋 복사</button>
+      <div class="notice-title">${escHtml(n.title)}</div>
+      <div class="notice-body" data-nid="${escHtml(n.id)}">${escHtml(n.content)}</div>
+      <button class="btn btn-copy btn-sm" onclick="copyNotice(${jsArg(n.id)})" style="width:100%;justify-content:center">📋 복사</button>
     </div>`).join('');
 }
 
@@ -79,20 +80,30 @@ async function saveNotice() {
   const category = document.getElementById('notice-cat').value.trim() || '공통';
   const editId = document.getElementById('notice-edit-id').value;
   if (!title || !content) { showToast('⚠️ 제목과 내용을 입력해주세요'); return; }
+  const res = editId
+    ? await sb.from('notices').update({ title, content, category }).eq('id', editId)
+    : await sb.from('notices').insert({ user_id: currentUser.id, title, content, category });
+  if (dbFail(res, '저장')) return;
   if (editId) {
-    await sb.from('notices').update({ title, content, category }).eq('id', editId);
     document.getElementById('notice-edit-id').value = '';
     document.getElementById('notice-form-title').textContent = '공지 추가';
-  } else {
-    await sb.from('notices').insert({ user_id: currentUser.id, title, content, category });
   }
   ['notice-title','notice-body','notice-cat'].forEach(id => document.getElementById(id).value = '');
   showToast('✅ 저장됐어요!'); loadNotices();
 }
 
 function copyNotice(id) {
-  const el = document.getElementById(`notice-body-${id}`);
-  if (el) navigator.clipboard.writeText(el.textContent).then(() => showToast('✅ 복사됐어요!'));
+  const el = [...document.querySelectorAll('.notice-body[data-nid]')].find(x => x.dataset.nid === String(id));
+  if (!el) return;
+  const text = el.textContent;
+  const fallback = () => {   // 클립보드 권한이 없을 때(오래된 브라우저 등)
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); showToast(ok ? '✅ 복사됐어요!' : '⚠️ 복사하지 못했어요. 직접 선택해서 복사해 주세요');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => showToast('✅ 복사됐어요!'), fallback);
+  else fallback();
 }
 
 async function editNotice(id) {
@@ -108,7 +119,7 @@ async function editNotice(id) {
 
 async function deleteNotice(id) {
   if (!confirm('삭제할까요?')) return;
-  await sb.from('notices').delete().eq('id', id);
+  if (dbFail(await sb.from('notices').delete().eq('id', id), '삭제')) return;
   showToast('🗑 삭제됐어요'); loadNotices();
 }
 </script>

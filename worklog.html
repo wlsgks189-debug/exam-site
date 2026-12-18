@@ -78,25 +78,26 @@ function changeMonth(dir) {
 async function loadLogs() {
   const y = currentMonth.getFullYear();
   const m = String(currentMonth.getMonth()+1).padStart(2,'0');
-  const { data } = await sb.from('work_logs').select('*').eq('user_id', currentUser.id)
+  const { data, error } = await sb.from('work_logs').select('*').eq('user_id', currentUser.id)
     .like('date', `${y}-${m}%`).order('date', { ascending: false });
   const el = document.getElementById('log-list');
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패 — ${escHtml(sqlHint(error))}</div>`; return; }
   if (!data || !data.length) { el.innerHTML = '<div class="empty">이달 일지가 없습니다</div>'; return; }
   const days = ['일','월','화','수','목','금','토'];
   const totalComplaints = data.reduce((s, l) => s + (l.complaint_count || 0), 0);
   el.innerHTML = `<div style="font-size:.82rem;color:var(--text-muted);margin-bottom:.8rem">총 ${data.length}건 작성 · 민원 처리 ${totalComplaints}건</div>` +
     data.map(l => {
       const [y,m,d] = l.date.split('-');
-      const dow = days[new Date(l.date).getDay()];
+      const dow = days[ymdToDate(l.date).getDay()];
       return `<div class="log-item">
         <div class="log-date">📅 ${y}년 ${m}월 ${d}일 (${dow})</div>
-        <div class="log-content">${l.content}</div>
+        <div class="log-content">${escHtml(l.content)}</div>
         <div class="log-meta">
           ${l.complaint_count ? `<span>📨 민원 ${l.complaint_count}건</span>` : ''}
         </div>
         <div class="log-actions">
-          <button class="btn btn-outline btn-sm" onclick="editLog('${l.id}')">✏️ 수정</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteLog('${l.id}')">🗑 삭제</button>
+          <button class="btn btn-outline btn-sm" onclick="editLog(${jsArg(l.id)})">✏️ 수정</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteLog(${jsArg(l.id)})">🗑 삭제</button>
         </div>
       </div>`;
     }).join('');
@@ -108,12 +109,13 @@ async function saveLog() {
   const count = parseInt(document.getElementById('log-complaint-count').value) || 0;
   const editId = document.getElementById('log-edit-id').value;
   if (!date || !content) { showToast('⚠️ 날짜와 내용을 입력해주세요'); return; }
+  const res = editId
+    ? await sb.from('work_logs').update({ date, content, complaint_count: count }).eq('id', editId)
+    : await sb.from('work_logs').insert({ user_id: currentUser.id, date, content, complaint_count: count });
+  if (dbFail(res, '저장')) return;
   if (editId) {
-    await sb.from('work_logs').update({ date, content, complaint_count: count }).eq('id', editId);
     document.getElementById('log-edit-id').value = '';
     document.getElementById('log-form-title').textContent = '오늘 일지 작성';
-  } else {
-    await sb.from('work_logs').insert({ user_id: currentUser.id, date, content, complaint_count: count });
   }
   document.getElementById('log-content').value = '';
   document.getElementById('log-complaint-count').value = '';
@@ -134,7 +136,7 @@ async function editLog(id) {
 
 async function deleteLog(id) {
   if (!confirm('삭제할까요?')) return;
-  await sb.from('work_logs').delete().eq('id', id);
+  if (dbFail(await sb.from('work_logs').delete().eq('id', id), '삭제')) return;
   showToast('🗑 삭제됐어요');
   loadLogs();
 }

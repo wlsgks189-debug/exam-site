@@ -18,6 +18,18 @@
 .exam-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1.2rem;align-items:start;}
 @media(min-width:1100px){.exam-layout{grid-template-columns:340px minmax(0,1fr);}.cal-card{position:sticky;top:1rem;}}
 
+/* 새 회차: 과목·시험일 */
+.rm-sec{border:1px solid var(--border);border-radius:12px;padding:.8rem .9rem;background:var(--surface2);}
+.rm-sec .qa-label{margin-bottom:.45rem;}
+.rm-same{display:flex;align-items:center;gap:.5rem;min-height:44px;margin:.3rem 0 0;font-size:.86rem;cursor:pointer;color:var(--text);}
+.rm-same input{width:20px;height:20px;margin:0;accent-color:var(--accent);}
+.tong-tag{display:inline-block;margin-left:.3rem;padding:0 6px;border-radius:8px;font-size:.68rem;font-weight:700;background:color-mix(in srgb,var(--success) 18%,transparent);color:var(--success);vertical-align:1px;}
+.tsubj .mode-btn{width:auto!important;height:30px!important;margin:0 .2rem 0 .45rem;padding:0 .55rem!important;border-radius:12px!important;font-size:.72rem!important;font-weight:700;border:1px solid var(--border)!important;}
+.tsubj .mode-btn[aria-pressed="true"]{background:color-mix(in srgb,var(--success) 18%,transparent)!important;color:var(--success)!important;border-color:transparent!important;}
+.chips label span.tong-tag{display:inline-block;min-height:0;padding:0 6px;border:none;border-radius:8px;margin-left:.35rem;font-size:.68rem;font-weight:700;background:color-mix(in srgb,var(--success) 18%,transparent);color:var(--success);}
+.chips input:checked + span .tong-tag{background:color-mix(in srgb,var(--success) 28%,transparent);}
+.dot.tong{border-radius:2px;transform:rotate(45deg);width:6px;height:6px;}
+
 /* 탭 */
 .tab-btns{display:flex;gap:.5rem;margin-bottom:1.2rem;border-bottom:1px solid var(--border);}
 .tab-btn{min-height:44px;padding:.6rem 1rem;font-size:.88rem;cursor:pointer;border:none;background:none;color:var(--text-muted);font-family:inherit;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .2s;}
@@ -149,7 +161,7 @@ button.cal-cell:hover{border-color:var(--accent);}
             </div>
           </div>
           <div class="cal-grid" id="cal-grid" role="group" aria-label="이번 달 시험 일정"></div>
-          <div class="cal-legend"><span><i class="dot"></i>정기</span><span><i class="dot grp"></i>단체</span><span><i class="dot done"></i>완료</span><span><i class="dot prac"></i>실기만</span></div>
+          <div class="cal-legend"><span><i class="dot"></i>정기</span><span><i class="dot grp"></i>단체</span><span><i class="dot done"></i>완료</span><span><i class="dot prac"></i>실기만</span><span><i class="dot tong"></i>통합만</span></div>
           <div class="cal-month-list" id="cal-month-list"></div>
         </section>
       </aside>
@@ -166,7 +178,7 @@ button.cal-cell:hover{border-color:var(--accent);}
 </div>
 
 <!-- 새 회차 / 회차 수정 -->
-<div class="sheet-overlay center-md" id="round-overlay" onclick="if(event.target===this)closeRoundModal()">
+<div class="sheet-overlay center-md" id="round-overlay">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rm-heading">
     <div class="sheet-handle"></div>
     <div class="sheet-head"><h2 id="rm-heading">새 회차</h2><button type="button" class="icon-btn sheet-close" onclick="closeRoundModal()" aria-label="닫기"></button></div>
@@ -175,31 +187,40 @@ button.cal-cell:hover{border-color:var(--accent);}
       <label class="qa-label" for="rm-type">유형</label>
       <select id="rm-type" onchange="rmSuggest()"><option value="정기">정기</option><option value="단체">단체</option></select>
     </div>
-    <div class="qa-field" id="rm-fmt-field">
-      <span class="qa-label" id="rm-fmt-l">이름의 날짜 표기</span>
-      <div class="chips" id="rm-fmt" role="radiogroup" aria-labelledby="rm-fmt-l">
-        <label><input type="radio" name="rm-fmt" value="ym" checked onchange="rmFmtTouched()"><span id="rm-fmt-ym">2026-08</span></label>
-        <label><input type="radio" name="rm-fmt" value="ymd" onchange="rmFmtTouched()"><span id="rm-fmt-ymd">2026-08-01</span></label>
-      </div>
-    </div>
-    <div class="qa-field">
-      <span class="qa-label" id="rm-kind-l">시험 구분 (고른 구분의 항목만 체크리스트에 만들어져요)</span>
-      <div class="chips" id="rm-kinds" role="group" aria-labelledby="rm-kind-l">
-        <label><input type="checkbox" id="rm-kind-w" value="필기" checked onchange="rmKindsChanged()"><span>필기</span></label>
-        <label><input type="checkbox" id="rm-kind-p" value="실기" checked onchange="rmKindsChanged()"><span>실기</span></label>
-      </div>
-    </div>
-    <div class="qa-row qa-field" id="rm-dates">
-      <div id="rm-wrap-w"><label class="qa-label" for="rm-date-w">필기 시험일</label><input type="date" id="rm-date-w" onchange="rmSuggest()"></div>
-      <div id="rm-wrap-p"><label class="qa-label" for="rm-date-p">실기 시험일</label><input type="date" id="rm-date-p" onchange="rmSuggest()"></div>
-    </div>
     <div class="qa-field">
       <span class="qa-label" id="rm-subj-l">과목 (고른 과목의 항목만 체크리스트에 만들어져요)</span>
       <div class="chips" id="rm-subjects" role="group" aria-labelledby="rm-subj-l"></div>
+      <div class="qa-hint"><span class="tong-tag" style="margin:0">통합</span> 표시 과목은 필기·실기를 한 번에 봐요. 템플릿 편집에서 바꿀 수 있어요.</div>
+    </div>
+    <div class="qa-field rm-sec" id="rm-split" hidden>
+      <span class="qa-label" id="rm-kind-l">필기·실기 시험 <span id="rm-split-names"></span></span>
+      <div class="chips" id="rm-kinds" role="group" aria-labelledby="rm-kind-l">
+        <label><input type="checkbox" id="rm-kind-w" value="필기" checked onchange="rmLayout()"><span>필기</span></label>
+        <label><input type="checkbox" id="rm-kind-p" value="실기" checked onchange="rmLayout()"><span>실기</span></label>
+      </div>
+      <div class="qa-row" style="margin-top:.6rem">
+        <div id="rm-wrap-w"><label class="qa-label" for="rm-date-w">필기 시험일</label><input type="date" id="rm-date-w" onchange="rmLayout()"></div>
+        <div id="rm-wrap-p"><label class="qa-label" for="rm-date-p">실기 시험일</label><input type="date" id="rm-date-p" onchange="rmLayout()"></div>
+      </div>
+      <label class="rm-same" id="rm-same-wrap"><input type="checkbox" id="rm-same" onchange="rmLayout()">필기·실기를 같은 날 봐요</label>
+    </div>
+    <div class="qa-field rm-sec" id="rm-tong" hidden>
+      <label class="qa-label" for="rm-date-t">통합 시험일 <span id="rm-tong-names"></span></label>
+      <input type="date" id="rm-date-t" onchange="this.dataset.touched='1';rmLayout()">
+      <div class="qa-hint" id="rm-tong-hint">필기 시험일을 넣으면 같은 날로 채워져요. 다르면 고쳐 주세요.</div>
+    </div>
+    <div class="qa-field" id="rm-fmt-field">
+      <span class="qa-label" id="rm-fmt-l">이름 앞 날짜 (빠른 선택 또는 직접 쓰기)</span>
+      <div class="chips" id="rm-fmt" role="radiogroup" aria-labelledby="rm-fmt-l">
+        <label><input type="radio" name="rm-fmt" value="ym" checked onclick="rmFmtTouched()"><span id="rm-fmt-ym">2026-08</span></label>
+        <label><input type="radio" name="rm-fmt" value="ymd" onclick="rmFmtTouched()"><span id="rm-fmt-ymd">2026-08-01</span></label>
+      </div>
+      <input type="text" id="rm-stamp" maxlength="30" autocomplete="off" placeholder="예: 2026-10 · 2026-10~11 · 2026-10-24" aria-label="이름 앞 날짜 직접 쓰기" oninput="rmStampInput()" onblur="rmStampBlur()" style="margin-top:.5rem">
+      <div class="qa-hint">칩을 누르면 채워지고, 그대로 고쳐 써도 돼요.</div>
     </div>
     <div class="qa-field">
       <label class="qa-label" for="rm-title">회차 이름</label>
-      <input type="text" id="rm-title" oninput="this.dataset.edited='1'" placeholder="예: 2026-03(정기) NT.PC S.AH.VI 시험 준비">
+      <input type="text" id="rm-title" oninput="this.dataset.edited='1'" placeholder="예: 2026-03(정기) SP.PC.VI.NT.AH 시험 준비">
       <div class="qa-hint" id="rm-hint"></div>
     </div>
     <div class="qa-err" id="rm-err" role="alert"></div>
@@ -211,7 +232,7 @@ button.cal-cell:hover{border-color:var(--accent);}
 </div>
 
 <!-- 템플릿 편집 -->
-<div class="sheet-overlay center-md" id="tpl-overlay" onclick="if(event.target===this)closeTplEditor()">
+<div class="sheet-overlay center-md" id="tpl-overlay">
   <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="tpl-heading">
     <div class="sheet-handle"></div>
     <div class="sheet-head"><h2 id="tpl-heading">체크리스트 템플릿</h2><button type="button" class="icon-btn sheet-close" onclick="closeTplEditor()" aria-label="닫기"></button></div>
@@ -246,7 +267,9 @@ button.cal-cell:hover{border-color:var(--accent);}
 <script>
 const TPL_NAME = '회차 기본';
 const LINKS = [['', '없음'], ['delivery.html', '택배 발송'], ['delivery.html?tab=venues', '시험장 관리'], ['index.html', '자료실'], ['upload.html', '업로드'], ['todo.html', '할일']];
-let rounds = [], items = [], tpl = { id: null, subjects: [], items: [] };
+let rounds = [], items = [], tpl = { id: null, subjects: [], modes: {}, items: [] };
+const DEFAULT_TONG = ['AH', 'VI'];                 // 과목별 방식을 아직 저장하지 않았을 때 기본으로 '통합'인 과목
+let tplSnapshot = '';
 let tab = 'active', openId = null, editingItem = null, loadError = false, loadErrMsg = '';
 let calMonth = new Date(); calMonth.setDate(1); calMonth.setHours(0, 0, 0, 0);
 let tplDraft = null, tplOrigIds = [], tplSubjEdit = null;
@@ -294,6 +317,12 @@ function roundsOf(status) {
   const key = r => { const nx = examNext(r); return nx ? (status === 'done' ? examDates(r).slice(-1)[0].date : nx.date) : (status === 'active' ? '9999-12-31' : '0000-00-00'); };
   return list.sort((a, b) => status === 'active' ? key(a).localeCompare(key(b)) : key(b).localeCompare(key(a)));
 }
+function normModes(m, subjects) {                              // { 과목: '통합' | '분리' }
+  const has = m && typeof m === 'object' && Object.keys(m).length > 0, out = {};
+  subjects.forEach(x => { out[x] = has ? (m[x] === '통합' ? '통합' : '분리') : (DEFAULT_TONG.includes(x) ? '통합' : '분리'); });
+  return out;
+}
+function isTong(x) { return (tpl.modes || {})[x] === '통합' || (!(x in (tpl.modes || {})) && DEFAULT_TONG.includes(x)); }
 function groupItems(list) {
   const order = [], map = {};
   list.slice().sort((a, b) => (a.sort_order - b.sort_order) || String(a.created_at || '').localeCompare(String(b.created_at || ''))).forEach(i => {
@@ -314,10 +343,12 @@ async function loadAll() {
   ]);
   loadError = !!(r.error || i.error); loadErrMsg = loadError ? sqlHint(r.error || i.error) : '';
   rounds = r.data || []; items = i.data || [];
-  tpl = { id: null, subjects: [], items: [] };
+  tpl = { id: null, subjects: [], modes: {}, items: [] };
   const tRow = t && Array.isArray(t.data) ? t.data[0] : null;
+  if (!tRow) tpl.modes = normModes(null, []);
   if (tRow) {
     tpl.id = tRow.id; tpl.subjects = Array.isArray(tRow.subjects) ? tRow.subjects.slice() : [];
+    tpl.modes = normModes(tRow.subject_modes, tpl.subjects);
     const ti = await sb.from('checklist_template_items').select('*').eq('template_id', tRow.id).order('sort_order', { ascending: true });
     tpl.items = ti.data || [];
   }
@@ -356,7 +387,7 @@ function roundHtml(r) {
   const ddCls = r.status === 'done' ? 'chip-ok' : dd === null ? 'chip-muted' : dd < 0 ? 'chip-warn' : dd <= 7 ? 'chip-danger' : 'chip-muted';
   const ddTxt = r.status === 'done' ? '완료' : examDdLabel(nx);
   const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
-  const subj = (r.kinds || []).concat(r.subjects || []).map(s => `<span class="chip chip-muted">${esc(s)}</span>`).join('');
+  const subj = (r.subjects || []).map(x => `<span class="chip chip-muted">${esc(x)}</span>`).join('');
   return `<article class="round${open ? ' open' : ''}" id="round-${esc(r.id)}">
     <button type="button" class="round-head" aria-expanded="${open}" aria-controls="rb-${esc(r.id)}" onclick="toggleRound('${esc(r.id)}')">
       <span class="round-top"><span class="round-title">${esc(r.title)}</span>${ddTxt ? `<span class="chip ${ddCls}">${ddTxt}</span>` : ''}</span>
@@ -482,7 +513,7 @@ function renderCalendar() {
     const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), key = ymdLocal(d), list = byDate[key] || [];
     const cls = 'cal-cell' + (d.getMonth() !== m ? ' other' : '') + (key === todayStr ? ' today' : '');
     if (list.length) {
-      const dots = list.slice(0, 3).map(e => `<i class="dot${e.r.status === 'done' ? ' done' : (e.r.exam_type === '단체' ? ' grp' : '')}${e.kinds.length === 1 && e.kinds[0] === '실기' ? ' prac' : ''}"></i>`).join('');
+      const dots = list.slice(0, 3).map(e => `<i class="dot${e.r.status === 'done' ? ' done' : (e.r.exam_type === '단체' ? ' grp' : '')}${e.kinds.length === 1 && e.kinds[0] === '실기' ? ' prac' : (e.kinds.length === 1 && e.kinds[0] === '통합' ? ' tong' : '')}"></i>`).join('');
       const label = list.map(e => (e.kinds.join('·') + ' ').trim()).filter(Boolean).join(', ');
       html += `<button type="button" class="${cls}" onclick="calOpen('${key}')" aria-label="${d.getMonth() + 1}월 ${d.getDate()}일, 시험 ${list.length}건${label ? ' (' + label + ')' : ''}"><span>${d.getDate()}</span><span class="cal-dots">${dots}</span></button>`;
     } else html += `<div class="${cls}"><span>${d.getDate()}</span><span class="cal-dots"></span></div>`;
@@ -506,55 +537,87 @@ function calOpenRound(id) {
 // ---------- 새 회차 / 수정 ----------
 function tplSubjectList() { return tpl.subjects.slice(); }
 function rmChecked() { return [...document.querySelectorAll('#rm-subjects input:checked')].map(i => i.value); }
-function rmKinds() { return [...document.querySelectorAll('#rm-kinds input:checked')].map(i => i.value); }
+function rmSplitKinds() { return [...document.querySelectorAll('#rm-kinds input:checked')].map(i => i.value); }
+function rmHasSubjects() { return document.querySelectorAll('#rm-subjects input').length > 0; }
+function rmGroups() {                                                       // 고른 과목을 '필기·실기' 과목과 '통합' 과목으로 나눔
+  const subj = rmChecked(), split = subj.filter(x => !isTong(x)), tong = subj.filter(isTong);
+  return { subj, split, tong, useSplit: split.length > 0 || !rmHasSubjects(), useTong: tong.length > 0 };
+}
+function rmKinds() {                                                        // 이 회차에 들어가는 구분: 필기 / 실기 / 통합
+  const g = rmGroups(), out = g.useSplit ? rmSplitKinds() : [];
+  if (g.useTong) out.push('통합');
+  return out;
+}
 function rmItemsFor(subjects, kinds) { return tpl.items.filter(i => (!i.subject || subjects.includes(i.subject)) && (!i.kind || kinds.includes(i.kind))); }
-function rmDateOf(kind) { return document.getElementById(kind === '필기' ? 'rm-date-w' : 'rm-date-p').value; }
-function rmKindsChanged() {
-  const k = rmKinds();
-  document.getElementById('rm-wrap-w').hidden = !k.includes('필기'); document.getElementById('rm-wrap-p').hidden = !k.includes('실기');
+function rmDateOf(kind) { return $id({ '필기': 'rm-date-w', '실기': 'rm-date-p', '통합': 'rm-date-t' }[kind]).value; }
+function rmLayout() {
+  const g = rmGroups(), sk = rmSplitKinds();
+  $id('rm-split').hidden = !g.useSplit; $id('rm-tong').hidden = !g.useTong;
+  $id('rm-split-names').textContent = g.split.length ? `(${g.split.join('·')})` : '';
+  $id('rm-tong-names').textContent = g.tong.length ? `(${g.tong.join('·')})` : '';
+  $id('rm-wrap-w').hidden = !sk.includes('필기'); $id('rm-wrap-p').hidden = !sk.includes('실기');
+  $id('rm-same-wrap').hidden = !(sk.includes('필기') && sk.includes('실기'));
+  const same = !$id('rm-same-wrap').hidden && $id('rm-same').checked;
+  $id('rm-date-p').disabled = same;
+  if (same) $id('rm-date-p').value = $id('rm-date-w').value;                 // 같은 날이면 실기일 = 필기일
+  const t = $id('rm-date-t');                                               // 통합일: 직접 고치기 전까지는 필기일(없으면 실기일)을 따라감
+  if (!t.dataset.touched && g.useSplit) t.value = (sk.includes('필기') && $id('rm-date-w').value) || (sk.includes('실기') && $id('rm-date-p').value) || t.value;
+  $id('rm-tong-hint').hidden = !g.useSplit;
   rmSuggest();
 }
-function rmFmtTouched() { document.getElementById('rm-fmt').dataset.touched = '1'; rmSuggest(); }
+function rmFmtTouched() { $id('rm-fmt').dataset.touched = '1'; delete $id('rm-stamp').dataset.manual; rmSuggest(); }   // 칩을 누르면 직접 쓴 값 대신 칩 값
+function rmStampInput() { $id('rm-stamp').dataset.manual = '1'; rmSuggest(); }                                         // 직접 쓰면 날짜가 바뀌어도 유지
+function rmStampBlur() { const e = $id('rm-stamp'); if (!e.value.trim()) { delete e.dataset.manual; rmSuggest(); } }    // 비우면 다시 자동
 function rmSuggest() {
-  const t = document.getElementById('rm-title');
-  const subjects = rmChecked(), kinds = rmKinds(), type = document.getElementById('rm-type').value;
+  const t = $id('rm-title'), g = rmGroups(), kinds = rmKinds(), type = $id('rm-type').value, sk = rmSplitKinds();
   const ds = kinds.map(rmDateOf).filter(Boolean).sort();
-  const d = ds.length ? ymdToDate(ds[0]) : new Date();                                  // 날짜가 없으면 오늘 기준 예시
-  const ym = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`, ymd = `${ym}-${pad2(d.getDate())}`;
-  document.getElementById('rm-fmt-ym').textContent = ym; document.getElementById('rm-fmt-ymd').textContent = ymd;
-  if (!document.getElementById('rm-fmt').dataset.touched) document.querySelector(`input[name="rm-fmt"][value="${type === '단체' ? 'ymd' : 'ym'}"]`).checked = true;   // 기본: 정기=연-월, 단체=연-월-일
-  const stamp = (document.querySelector('input[name="rm-fmt"]:checked') || {}).value === 'ymd' ? ymd : ym;
-  if (!t.dataset.edited) t.value = `${stamp}(${type}) ${subjects.join('.')}${subjects.length ? ' ' : ''}${kinds.length === 1 ? kinds[0] + ' ' : ''}시험 준비`;
-  const id = document.getElementById('rm-id').value;
-  document.getElementById('rm-hint').textContent = id ? '구분이나 과목을 바꿔도 이미 만들어진 체크리스트는 그대로예요.'
-    : (tpl.items.length ? `체크리스트 ${rmItemsFor(subjects, kinds).length}개가 만들어져요.` : '템플릿이 비어 있어요. 회차를 만든 뒤 항목을 직접 추가하거나, 템플릿 편집에서 먼저 채워 주세요.');
+  const d = ds.length ? ymdToDate(ds[0]) : new Date(), e = ds.length ? ymdToDate(ds[ds.length - 1]) : d;
+  let ym = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`, ymd = `${ym}-${pad2(d.getDate())}`;
+  if (d.getFullYear() !== e.getFullYear() || d.getMonth() !== e.getMonth()) {        // 시험이 두 달에 걸치면 2026-10~11 / 2026-10-24~11-07
+    const sameYear = d.getFullYear() === e.getFullYear(), pre = sameYear ? '' : e.getFullYear() + '-';
+    ym += '~' + pre + pad2(e.getMonth() + 1); ymd += '~' + pre + `${pad2(e.getMonth() + 1)}-${pad2(e.getDate())}`;
+  }
+  $id('rm-fmt-ym').textContent = ym; $id('rm-fmt-ymd').textContent = ymd;
+  if (!$id('rm-fmt').dataset.touched) document.querySelector(`input[name="rm-fmt"][value="${type === '단체' ? 'ymd' : 'ym'}"]`).checked = true;   // 기본: 정기=연-월, 단체=연-월-일
+  const auto = (document.querySelector('input[name="rm-fmt"]:checked') || {}).value === 'ymd' ? ymd : ym;
+  const st = $id('rm-stamp'); if (!st.dataset.manual) st.value = auto;
+  const stamp = st.value.trim().replace(/\s+/g, ' ') || auto;
+  const kindTag = g.split.length && sk.length === 1 ? sk[0] + ' ' : '';            // 필기·실기 과목이 한쪽만 볼 때만 '필기'/'실기' 표시
+  if (!t.dataset.edited) t.value = `${stamp}(${type}) ${g.subj.join('.')}${g.subj.length ? ' ' : ''}${kindTag}시험 준비`;
+  const id = $id('rm-id').value;
+  $id('rm-hint').textContent = id ? '과목이나 시험일을 바꿔도 이미 만들어진 체크리스트는 그대로예요.'
+    : (rmHasSubjects() && !g.subj.length ? '과목을 골라 주세요.'
+      : (tpl.items.length ? `체크리스트 ${rmItemsFor(g.subj, kinds).length}개가 만들어져요.` : '템플릿이 비어 있어요. 회차를 만든 뒤 항목을 직접 추가하거나, 템플릿 편집에서 먼저 채워 주세요.'));
 }
 function openRoundModal(id) {
   const r = id ? rounds.find(x => x.id === id) : null;
-  const el = document.getElementById('round-overlay');
-  document.getElementById('rm-heading').textContent = r ? '회차 수정' : '새 회차';
-  document.getElementById('rm-save').textContent = r ? '저장' : '만들기';
-  document.getElementById('rm-id').value = r ? r.id : '';
-  document.getElementById('rm-type').value = r ? (r.exam_type || '정기') : '정기';
-  // 구분: 새 회차는 필기·실기 모두가 기본. 구분 정보가 없는 예전 회차는 시험일 하나를 양쪽에 채워서 보여줌
-  const legacy = r && !(r.kinds && r.kinds.length);
-  const kinds = r ? (legacy ? EXAM_KINDS.slice() : r.kinds) : EXAM_KINDS.slice();
-  document.querySelectorAll('#rm-kinds input').forEach(i => { i.checked = kinds.includes(i.value); });
-  const kd = r && r.kind_dates && typeof r.kind_dates === 'object' ? r.kind_dates : {};
-  const fallback = r && r.exam_date ? r.exam_date.slice(0, 10) : '';
-  document.getElementById('rm-date-w').value = r ? (kd['필기'] || (legacy ? fallback : '')) : '';
-  document.getElementById('rm-date-p').value = r ? (kd['실기'] || (legacy ? fallback : '')) : '';
-  const chosen = r ? (r.subjects || []) : tplSubjectList();                          // 새 회차는 전체 과목이 기본 선택
+  $id('rm-heading').textContent = r ? '회차 수정' : '새 회차';
+  $id('rm-save').textContent = r ? '저장' : '만들기';
+  $id('rm-id').value = r ? r.id : '';
+  $id('rm-type').value = r ? (r.exam_type || '정기') : '정기';
+  // 과목: 새 회차는 아무것도 고르지 않은 상태에서 시작 (필요한 과목만 고르기)
+  const chosen = r ? (r.subjects || []) : [];
   const all = [...new Set([...tplSubjectList(), ...chosen])];
-  document.getElementById('rm-subjects').innerHTML = all.length
-    ? all.map(s => `<label><input type="checkbox" value="${esc(s)}"${chosen.includes(s) ? ' checked' : ''} onchange="rmSuggest()"><span>${esc(s)}</span></label>`).join('')
+  $id('rm-subjects').innerHTML = all.length
+    ? all.map((x, i) => `<label><input type="checkbox" id="rm-s-${i}" value="${esc(x)}"${chosen.includes(x) ? ' checked' : ''} onchange="rmLayout()"><span>${esc(x)}${isTong(x) ? '<span class="tong-tag">통합</span>' : ''}</span></label>`).join('')
     : '<span class="rm-subjects-empty">템플릿 편집에서 과목 코드를 먼저 추가해 주세요</span>';
-  const t = document.getElementById('rm-title'); t.value = r ? r.title : ''; t.dataset.edited = r ? '1' : '';
-  delete document.getElementById('rm-fmt').dataset.touched; document.getElementById('rm-fmt-field').hidden = !!r;
-  document.getElementById('rm-err').classList.remove('show'); document.getElementById('rm-err').textContent = '';
-  document.getElementById('rm-save').disabled = false;
-  rmKindsChanged();
-  overlayOpen(el, document.getElementById('rm-date-w').hidden ? document.getElementById('rm-date-p') : document.getElementById('rm-date-w'), closeRoundModal);
+  // 구분·날짜: 예전 회차(구분 정보 없음)는 시험일 하나를 모든 칸에 채움
+  const kd = r && r.kind_dates && typeof r.kind_dates === 'object' ? r.kind_dates : {};
+  const legacy = r && !(r.kinds && r.kinds.length), fb = r && r.exam_date ? r.exam_date.slice(0, 10) : '';
+  const sk = r && !legacy ? r.kinds.filter(k => k === '필기' || k === '실기') : ['필기', '실기'];
+  document.querySelectorAll('#rm-kinds input').forEach(i => { i.checked = (sk.length ? sk : ['필기', '실기']).includes(i.value); });
+  $id('rm-date-w').value = r ? (kd['필기'] || (legacy ? fb : '')) : '';
+  $id('rm-date-p').value = r ? (kd['실기'] || (legacy ? fb : '')) : '';
+  $id('rm-date-t').value = r ? (kd['통합'] || (legacy ? fb : '')) : '';
+  if (r && kd['통합']) $id('rm-date-t').dataset.touched = '1'; else delete $id('rm-date-t').dataset.touched;
+  $id('rm-same').checked = !!(r && $id('rm-date-w').value && $id('rm-date-w').value === $id('rm-date-p').value);
+  $id('rm-date-p').disabled = false;
+  const t = $id('rm-title'); t.value = r ? r.title : ''; t.dataset.edited = r ? '1' : '';
+  delete $id('rm-fmt').dataset.touched; delete $id('rm-stamp').dataset.manual; $id('rm-stamp').value = ''; $id('rm-fmt-field').hidden = !!r;
+  $id('rm-err').classList.remove('show'); $id('rm-err').textContent = '';
+  $id('rm-save').disabled = false;
+  rmLayout();
+  overlayOpen($id('round-overlay'), $id('rm-type'), closeRoundModal);
 }
 function closeRoundModal() { overlayClose(document.getElementById('round-overlay')); }
 async function saveRound() {
@@ -562,11 +625,13 @@ async function saveRound() {
   const fail = (m, f) => { err.textContent = m; err.classList.add('show'); if (f) document.getElementById(f).focus(); };
   err.classList.remove('show');
   const id = document.getElementById('rm-id').value, title = document.getElementById('rm-title').value.trim();
-  const exam_type = document.getElementById('rm-type').value, subjects = rmChecked(), kinds = rmKinds();
-  if (!kinds.length) return fail('필기나 실기 중 하나 이상 골라 주세요', 'rm-kind-w');
+  const exam_type = document.getElementById('rm-type').value, g = rmGroups(), subjects = g.subj;
+  if (rmHasSubjects() && !subjects.length) return fail('과목을 하나 이상 골라 주세요', 'rm-s-0');
+  if (g.useSplit && !rmSplitKinds().length) return fail(`${g.split.join('·') || '이 회차'}의 필기·실기 중 하나 이상 골라 주세요`, 'rm-kind-w');
+  const kinds = rmKinds();
   const kind_dates = {}; kinds.forEach(k => { const v = rmDateOf(k); if (v) kind_dates[k] = v; });
   const dates = Object.values(kind_dates).sort();
-  if (!dates.length) return fail('시험일을 하나 이상 입력해 주세요', kinds.includes('필기') ? 'rm-date-w' : 'rm-date-p');
+  if (!dates.length) return fail('시험일을 하나 이상 입력해 주세요', kinds.includes('필기') ? 'rm-date-w' : kinds.includes('실기') ? 'rm-date-p' : 'rm-date-t');
   const exam_date = dates[0];                                                         // 가장 빠른 시험일 (정렬·예전 화면 호환용)
   if (!title) return fail('회차 이름을 입력해 주세요', 'rm-title');
   btn.disabled = true;
@@ -602,6 +667,7 @@ function tplBuildDraft() {
   const groups = groupItems(tpl.items.map(i => ({ ...i, exam_id: 'tpl' })));
   tplDraft = { subjects: tpl.subjects.slice(), groups: groups.map(g => ({ name: g.name === '기타' ? '' : g.name, items: g.items.map(i => ({ id: i.id, text: i.text, subject: i.subject || '', kind: i.kind || '', link: i.link || '' })) })) };
   tplDraft.orig = tpl.subjects.slice(); tplDraft.renames = {}; tplSubjEdit = null;
+  tplDraft.modes = Object.assign({}, normModes(tpl.modes, tpl.subjects));
   tplOrigIds = tpl.items.map(i => i.id);
 }
 function openTplEditor() {
@@ -609,17 +675,23 @@ function openTplEditor() {
   document.getElementById('tpl-err').classList.remove('show'); document.getElementById('tpl-err').textContent = '';
   document.getElementById('tpl-save').disabled = false;
   tplRender();
+  tplSnapshot = tplState();
   overlayOpen(document.getElementById('tpl-overlay'), document.getElementById('tpl-subj-input'), closeTplEditor);
 }
-function closeTplEditor() { overlayClose(document.getElementById('tpl-overlay')); }
+function tplState() { return JSON.stringify([tplDraft.subjects, tplDraft.modes, tplDraft.groups]); }
+async function closeTplEditor(force) {                                       // 바깥을 눌러도 닫히지 않음. 고친 게 있으면 한 번 물어봄
+  if (force !== true && tplDraft && tplState() !== tplSnapshot && !(await askConfirm('템플릿 닫기', '저장하지 않은 변경이 있어요. 저장하지 않고 닫을까요?', { ok: '닫기' }))) return;
+  overlayClose(document.getElementById('tpl-overlay'));
+}
+function tplToggleMode(i) { const x = tplDraft.subjects[i]; tplDraft.modes[x] = tplDraft.modes[x] === '통합' ? '분리' : '통합'; tplRender(`#tpl-mode-${i}`); }
 function tplRender(focusSel) {
   document.getElementById('tpl-subjects').innerHTML = tplDraft.subjects.length
     ? tplDraft.subjects.map((s, i) => tplSubjEdit === i
         ? `<span class="chip-edit"><input type="text" id="tpl-subj-edit" value="${esc(s)}" maxlength="20" aria-label="${esc(s)} 새 이름" onkeydown="tplRenameKey(event,${i})"><button type="button" class="mini" onclick="tplApplyRename(${i})" aria-label="이름 바꾸기 확인">✓</button><button type="button" class="mini" onclick="tplCancelRename()" aria-label="이름 바꾸기 취소">✕</button></span>`
-        : `<span class="chip chip-muted">${esc(s)}<button type="button" onclick="tplStartRename(${i})" aria-label="${esc(s)} 이름 바꾸기">✏️</button><button type="button" onclick="tplRemoveSubject(${i})" aria-label="${esc(s)} 과목 삭제">✕</button></span>`).join('')
+        : `<span class="chip chip-muted">${esc(s)}<button type="button" class="mode-btn" id="tpl-mode-${i}" onclick="tplToggleMode(${i})" aria-pressed="${tplDraft.modes[s] === '통합'}" title="누르면 '통합 ↔ 필기·실기'로 바뀌어요" aria-label="${esc(s)} 시험 방식: ${tplDraft.modes[s] === '통합' ? '통합' : '필기·실기'} (누르면 바뀜)">${tplDraft.modes[s] === '통합' ? '통합' : '필기·실기'}</button><button type="button" onclick="tplStartRename(${i})" aria-label="${esc(s)} 이름 바꾸기">✏️</button><button type="button" onclick="tplRemoveSubject(${i})" aria-label="${esc(s)} 과목 삭제">✕</button></span>`).join('')
     : '<span class="rm-subjects-empty">아직 과목 코드가 없어요</span>';
   const subjOpts = sel => `<option value="">모든 회차</option>` + tplDraft.subjects.map(s => `<option value="${esc(s)}"${s === sel ? ' selected' : ''}>${esc(s)}만</option>`).join('') + (sel && !tplDraft.subjects.includes(sel) ? `<option value="${esc(sel)}" selected>${esc(sel)}만</option>` : '');
-  const kindOpts = sel => [['', '둘 다'], ['필기', '필기만'], ['실기', '실기만']].map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${l}</option>`).join('');
+  const kindOpts = sel => [['', '모두'], ['필기', '필기만'], ['실기', '실기만'], ['통합', '통합만']].map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${l}</option>`).join('');
   const linkOpts = sel => LINKS.map(([v, l]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('') + (sel && !LINKS.some(l => l[0] === sel) ? `<option value="${esc(sel)}" selected>${esc(sel)}</option>` : '');
   document.getElementById('tpl-groups').innerHTML = tplDraft.groups.map((g, gi) => `
     <fieldset class="tg" style="border:1px solid var(--border)">
@@ -647,14 +719,14 @@ function tplRender(focusSel) {
 function tplAddSubject() {
   const inp = document.getElementById('tpl-subj-input'), v = inp.value.trim().replace(/\s+/g, ' ');
   if (!v) { inp.focus(); return; }
-  if (!tplDraft.subjects.includes(v)) tplDraft.subjects.push(v);
+  if (!tplDraft.subjects.includes(v)) { tplDraft.subjects.push(v); tplDraft.modes[v] = DEFAULT_TONG.includes(v) ? '통합' : '분리'; }
   inp.value = ''; tplRender('#tpl-subj-input');
 }
 async function tplRemoveSubject(i) {
   const sub = tplDraft.subjects[i], used = tplDraft.groups.reduce((n, g) => n + g.items.filter(it => it.subject === sub).length, 0);
   if (used && !(await askConfirm('과목 삭제', `'${sub}' 과목 코드를 삭제할까요?\n이 과목을 쓰는 항목 ${used}개는 '모든 회차' 항목으로 바뀌어요.\n(이름만 바꾸려면 취소하고 ✏️를 눌러 주세요)`, { ok: '삭제' }))) return;      // 안 쓰는 과목은 바로 삭제
   tplDraft.groups.forEach(g => g.items.forEach(it => { if (it.subject === sub) it.subject = ''; }));
-  tplDraft.subjects.splice(i, 1);
+  tplDraft.subjects.splice(i, 1); delete tplDraft.modes[sub];
   for (const k of Object.keys(tplDraft.renames)) if (tplDraft.renames[k] === sub) delete tplDraft.renames[k];
   tplSubjEdit = null; tplRender('#tpl-subj-input');
 }
@@ -673,7 +745,7 @@ function tplApplyRename(i) {
   if (!nw) return bad('과목 코드를 입력해 주세요');
   if (nw === old) return tplCancelRename();
   if (tplDraft.subjects.some((s, j) => j !== i && s === nw)) return bad(`'${nw}' 는 이미 있는 과목 코드예요`);
-  tplDraft.subjects[i] = nw;
+  tplDraft.subjects[i] = nw; tplDraft.modes[nw] = tplDraft.modes[old] || '분리'; delete tplDraft.modes[old];
   tplDraft.groups.forEach(g => g.items.forEach(it => { if (it.subject === old) it.subject = nw; }));     // 이 과목을 쓰던 템플릿 항목도 새 이름으로
   let key = Object.keys(tplDraft.renames).find(k => tplDraft.renames[k] === old);                           // 이미 만든 회차까지 바꿀 때 쓸 '원래 이름 → 새 이름' 기록
   if (key === undefined && tplDraft.orig.includes(old)) key = old;
@@ -716,15 +788,15 @@ async function saveTemplate() {
     if (!tplDraft.groups[gi].items[ii].text.trim()) return fail('비어 있는 항목이 있어요. 내용을 쓰거나 삭제해 주세요', `#ti-${gi}-${ii}`);
   }
   btn.disabled = true;
-  const subjects = tplDraft.subjects;
+  const subjects = tplDraft.subjects, subject_modes = {}; subjects.forEach(x => { subject_modes[x] = tplDraft.modes[x] === '통합' ? '통합' : '분리'; });
   const stop = (what, error) => { btn.disabled = false; console.error('[템플릿 저장 실패]', what, error); return fail(`${what} 중에 저장하지 못했어요. ` + (sqlHint(error) || '다시 한 번 저장해 주세요')); };
   let tid = tpl.id;
   if (!tid) {
-    const { data, error } = await sb.from('checklist_templates').insert({ user_id: currentUser.id, name: TPL_NAME, description: '시험 회차를 만들 때 자동으로 만들어지는 준비 체크리스트', subjects }).select().single();
+    const { data, error } = await sb.from('checklist_templates').insert({ user_id: currentUser.id, name: TPL_NAME, description: '시험 회차를 만들 때 자동으로 만들어지는 준비 체크리스트', subjects, subject_modes }).select().single();
     if (error || !data) return stop('템플릿 만들기', error);
     tid = data.id; tpl.id = tid;                                                        // 저장이 중간에 실패해도 다시 눌렀을 때 템플릿이 또 생기지 않게 바로 기억
   } else {
-    const { error } = await sb.from('checklist_templates').update({ subjects }).eq('id', tid);
+    const { error } = await sb.from('checklist_templates').update({ subjects, subject_modes }).eq('id', tid);
     if (error) return stop('과목 코드 저장', error);
   }
   // 새 항목에는 미리 id 를 만들어 두면 '기존 수정 + 새로 추가'를 한 번의 요청(전부 성공 또는 전부 실패)으로 보낼 수 있음
@@ -736,9 +808,9 @@ async function saveTemplate() {
   if (rows.length) { const u = await sb.from('checklist_template_items').upsert(rows); if (u.error) return stop('항목 저장', u.error); }
   btn.disabled = false;
   const ti = await sb.from('checklist_template_items').select('*').eq('template_id', tid).order('sort_order', { ascending: true });
-  tpl = { id: tid, subjects: subjects.slice(), items: ti.data || [] };
+  tpl = { id: tid, subjects: subjects.slice(), modes: Object.assign({}, subject_modes), items: ti.data || [] };
   const renames = Object.assign({}, tplDraft.renames);
-  closeTplEditor(); showToast('✅ 템플릿을 저장했어요');
+  closeTplEditor(true); showToast('✅ 템플릿을 저장했어요');
   await applyRenames(renames);
 }
 </script>

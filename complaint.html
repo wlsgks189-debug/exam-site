@@ -25,6 +25,8 @@
         <option value="네트워크관리사">네트워크관리사</option>
         <option value="지능형홈관리사">지능형홈관리사</option>
         <option value="영상정보관리사">영상정보관리사</option>
+        <option value="인터넷보안전문가">인터넷보안전문가</option>
+        <option value="모바일로보틱스">모바일로보틱스</option>
         <option value="기타">기타 문의</option>
       </select>
     </div>
@@ -56,8 +58,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
 function updateComplaintPreview() {
   const cert = document.getElementById('cert-filter')?.value || 'PC정비사';
-  const date = document.getElementById('complaint-date')?.value || '{시작일}';
-  const period = document.getElementById('complaint-period')?.value || '{기간}';
+  const date = (document.getElementById('complaint-date')?.value || '').trim() || '{시작일}';
+  const period = (document.getElementById('complaint-period')?.value || '').trim().replace(/일$/, '') || '{기간}';
   const preview = document.getElementById('complaint-preview');
   if (!preview) return;
   const certText = cert === '기타' ? '' : cert + ' ';
@@ -69,12 +71,22 @@ function updateComplaintPreview() {
 }
 
 function copyComplaint() {
-  const text = document.getElementById('complaint-preview')?.textContent;
-  if (text && text !== '자격증을 선택하고 날짜를 입력하세요') {
-    navigator.clipboard.writeText(text).then(() => showToast('✅ 복사됐어요!'));
-  } else {
-    showToast('⚠️ 날짜를 먼저 입력해주세요');
+  const text = document.getElementById('complaint-preview')?.textContent || '';
+  const date = (document.getElementById('complaint-date')?.value || '').trim();
+  const period = (document.getElementById('complaint-period')?.value || '').trim();
+  if (!date || !period || text.includes('{')) {
+    showToast('⚠️ 시작일과 접수 기간을 먼저 입력해주세요');
+    document.getElementById(!date ? 'complaint-date' : 'complaint-period')?.focus();
+    return;
   }
+  const fallback = () => {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); showToast(ok ? '✅ 복사됐어요!' : '⚠️ 복사하지 못했어요. 직접 선택해서 복사해 주세요');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => showToast('✅ 복사됐어요!'), fallback);
+  else fallback();
 }
 </script>
 </body>

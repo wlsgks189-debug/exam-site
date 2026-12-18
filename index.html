@@ -37,7 +37,8 @@
 </div>
 <script>
 let allFiles = [], fileMeta = {}, selectedFiles = new Set();
-const dlCounts = JSON.parse(localStorage.getItem('dlCounts') || '{}');
+let dlCounts = {};
+try { dlCounts = JSON.parse(localStorage.getItem('dlCounts') || '{}') || {}; } catch (e) {}
 
 window.addEventListener('DOMContentLoaded', () => {
   initPage(() => {
@@ -51,11 +52,17 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 async function loadFiles() {
-  const { data } = await sb.storage.from('exam-zips').list('', { sortBy: { column: 'created_at', order: 'desc' } });
-  allFiles = (data || []).filter(f => f.name.endsWith('.zip'));
-  const { data: meta } = await sb.from('file_meta').select('*');
+  const el = document.getElementById('file-list');
+  const [{ data, error }, { data: meta, error: mErr }] = await Promise.all([listAllZips(), sb.from('file_meta').select('*')]);
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 파일 목록을 못 불러왔어요 — ${escHtml(sqlHint(error))}</div>`; return; }
+  if (mErr) showToast('⚠️ 파일 정보(날짜·메모)를 못 불러왔어요 — ' + sqlHint(mErr), 5000);
+  allFiles = data || [];
   fileMeta = {};
   (meta || []).forEach(m => fileMeta[m.filename] = m);
+  // 사라진 파일은 선택에서 빼기
+  const names = new Set(allFiles.map(f => f.name));
+  [...selectedFiles].forEach(n => { if (!names.has(n)) selectedFiles.delete(n); });
+  updateMultiBar();
   applyFilter();
 }
 
@@ -69,8 +76,8 @@ function applyFilter() {
   if (hideOld) filtered = filtered.filter(f => {
     const m = fileMeta[f.name];
     if (!m) return false;
-    const d = new Date(`${m.year}-${m.month}-${m.day}`);
-    const ago = new Date(); ago.setMonth(ago.getMonth() - 1);
+    const d = ymdToDate(`${m.year}-${m.month}-${m.day}`);
+    const ago = new Date(); ago.setHours(0, 0, 0, 0); ago.setMonth(ago.getMonth() - 1);
     return d >= ago;
   });
   renderFiles(filtered);
@@ -80,7 +87,7 @@ function groupFiles(files) {
   const groups = {};
   files.forEach(f => {
     const meta = fileMeta[f.name];
-    if (!meta) { const k = `z_${f.name}`; if (!groups[k]) groups[k] = { meta: null, files: [] }; groups[k].files.push({ ...f, meta: null }); return; }
+    if (!meta) { const k = 'z_etc'; if (!groups[k]) groups[k] = { meta: null, files: [] }; groups[k].files.push({ ...f, meta: null }); return; }
     const k = `${meta.year}-${meta.month}-${meta.day}_${meta.type}`;
     if (!groups[k]) groups[k] = { meta, files: [] };
     groups[k].files.push({ ...f, meta });
@@ -100,23 +107,24 @@ function renderFiles(files) {
     const m = g.meta;
     const typeCls = m?.type === '정기' ? 'type-regular' : 'type-group';
     const header = m
-      ? `<div class="date-group-header"><div class="date-group-title">📅 ${m.year}년 ${m.month}월 ${m.day}일 (${m.day_of_week || ''})</div><span class="exam-type-badge ${typeCls}">${m.type}</span></div>`
+      ? `<div class="date-group-header"><div class="date-group-title">📅 ${escHtml(m.year)}년 ${escHtml(m.month)}월 ${escHtml(m.day)}일 (${escHtml(m.day_of_week || '')})</div><span class="exam-type-badge ${typeCls}">${escHtml(m.type)}</span></div>`
       : `<div class="date-group-header"><div class="date-group-title">📁 기타 파일</div></div>`;
     const items = g.files.map(f => {
-      const name = f.name.replace(/\.zip$/i, '');
+      const name = zipDisplayName(f.meta, f.name).replace(/\.zip$/i, '');
       const dl = dlCounts[f.name] || 0;
       const memo = f.meta?.memo || '';
+      const k = jsArg(f.name);
       return `<div class="file-item">
-        <input type="checkbox" class="file-check" onchange="toggleSelect('${f.name}')">
+        <input type="checkbox" class="file-check" aria-label="${escHtml(name)} 선택" ${selectedFiles.has(f.name) ? 'checked' : ''} onchange="toggleSelect(${k}, this.checked)">
         <div class="file-info"><div class="file-icon">📦</div>
-          <div style="min-width:0"><div class="file-name">${name}</div>
-            <div class="file-meta"><span class="file-size">${formatSize(f.metadata?.size)}</span>${memo ? `<span class="file-memo">📝 ${memo}</span>` : ''}<span class="file-dl-count">⬇ ${dl}회</span></div>
+          <div style="min-width:0"><div class="file-name">${escHtml(name)}</div>
+            <div class="file-meta"><span class="file-size">${formatSize(f.metadata?.size)}</span>${memo ? `<span class="file-memo">📝 ${escHtml(memo)}</span>` : ''}<span class="file-dl-count">⬇ ${dl}회</span></div>
           </div>
         </div>
         <div class="file-actions">
-          <button class="btn btn-success btn-sm" onclick="downloadFile('${f.name}')">⬇ 다운로드</button>
-          <button class="btn btn-share btn-sm" onclick="shareFile('${f.name}')">📤 공유</button>
-          ${isAdmin ? `<button class="btn btn-danger btn-sm" onclick="deleteFile('${f.name}')">🗑</button>` : ''}
+          <button class="btn btn-success btn-sm" onclick="downloadFile(${k})">⬇ 다운로드</button>
+          <button class="btn btn-share btn-sm" onclick="shareFile(${k})">📤 공유</button>
+          ${isAdmin ? `<button class="btn btn-danger btn-sm" onclick="deleteFile(${k})" aria-label="${escHtml(name)} 삭제">🗑</button>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -124,16 +132,26 @@ function renderFiles(files) {
   }).join('');
 }
 
-function toggleSelect(name) {
-  if (selectedFiles.has(name)) selectedFiles.delete(name); else selectedFiles.add(name);
+function updateMultiBar() {
   const cnt = selectedFiles.size;
   document.getElementById('multi-bar').style.display = cnt > 0 ? 'flex' : 'none';
   document.getElementById('multi-count').textContent = `${cnt}개 선택`;
 }
+function toggleSelect(name, on) {
+  if (on === undefined) on = !selectedFiles.has(name);
+  if (on) selectedFiles.add(name); else selectedFiles.delete(name);
+  updateMultiBar();
+}
 function clearSelection() {
   selectedFiles.clear();
   document.querySelectorAll('.file-check').forEach(c => c.checked = false);
-  document.getElementById('multi-bar').style.display = 'none';
+  updateMultiBar();
+}
+function dlName(key) { return zipDisplayName(fileMeta[key], key); }
+async function getZip(key) {
+  const { data, error } = await sb.storage.from('exam-zips').download(key);
+  if (error || !data) { showToast('⚠️ 파일을 받지 못했어요' + (error ? ' — ' + sqlHint(error) : ''), 5000); return null; }
+  return data;
 }
 async function shareMultiple() {
   if (!selectedFiles.size) return;
@@ -141,37 +159,50 @@ async function shareMultiple() {
   try {
     const files = [];
     for (const name of selectedFiles) {
-      const { data } = await sb.storage.from('exam-zips').download(name);
-      if (data) files.push(new File([data], name, { type: 'application/zip' }));
+      const data = await getZip(name);
+      if (data) files.push(new File([data], dlName(name), { type: 'application/zip' }));
     }
+    if (!files.length) return;
     if (navigator.share && navigator.canShare && navigator.canShare({ files })) await navigator.share({ files });
-    else showToast('⚠️ 다중 파일 공유를 지원하지 않습니다');
+    else showToast('⚠️ 이 기기는 여러 파일 공유를 지원하지 않아요');
   } catch (e) { if (e.name !== 'AbortError') showToast('공유 실패'); }
   clearSelection();
 }
-async function downloadFile(name) {
-  const { data } = await sb.storage.from('exam-zips').download(name);
-  if (!data) return;
+function countDownload(name) {
   dlCounts[name] = (dlCounts[name] || 0) + 1;
-  localStorage.setItem('dlCounts', JSON.stringify(dlCounts));
+  try { localStorage.setItem('dlCounts', JSON.stringify(dlCounts)); } catch (e) {}
+  applyFilter();   // 선택 상태는 그대로 유지됨
+}
+function saveBlob(data, filename) {
   const url = URL.createObjectURL(data);
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
-  URL.revokeObjectURL(url);
-  applyFilter();
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);   // 바로 지우면 일부 브라우저에서 다운로드가 끊김
+}
+async function downloadFile(name, blob) {
+  const data = blob || await getZip(name);
+  if (!data) return;
+  saveBlob(data, dlName(name));
+  countDownload(name);
 }
 async function shareFile(name) {
+  const data = await getZip(name);
+  if (!data) return;
   try {
-    const { data } = await sb.storage.from('exam-zips').download(name);
-    if (!data) return;
-    const file = new File([data], name, { type: 'application/zip' });
-    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
-    else downloadFile(name);
-  } catch (e) { if (e.name !== 'AbortError') downloadFile(name); }
+    const file = new File([data], dlName(name), { type: 'application/zip' });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); countDownload(name); }
+    else downloadFile(name, data);
+  } catch (e) { if (e.name !== 'AbortError') downloadFile(name, data); }
 }
 async function deleteFile(name) {
-  if (!confirm('삭제할까요?')) return;
-  await sb.storage.from('exam-zips').remove([name]);
-  await sb.from('file_meta').delete().eq('filename', name);
+  if (!confirm(`'${dlName(name)}' 파일을 삭제할까요?\n삭제하면 되돌릴 수 없어요.`)) return;
+  const { data, error } = await sb.storage.from('exam-zips').remove([name]);
+  if (dbFail({ error }, '삭제')) return;
+  if (!data || !data.length) { showToast('⚠️ 삭제되지 않았어요 (권한이 없거나 이미 없는 파일)', 5000); loadFiles(); return; }
+  const r = await sb.from('file_meta').delete().eq('filename', name);
+  if (r.error) console.error(r.error);
+  selectedFiles.delete(name);
+  showToast('🗑 삭제됐어요');
   loadFiles();
 }
 </script>

@@ -242,17 +242,17 @@ async function loadFolders() {
 
 function renderFolders() {
   const q = (document.getElementById('folder-search')?.value || '').trim().toLowerCase();
-  const filtered = q ? folders.filter(f => f.name.toLowerCase().includes(q)) : folders;
+  const filtered = q ? folders.filter(f => String(f.name || '').toLowerCase().includes(q)) : folders;
   const el = document.getElementById('folder-year-list');
   if (!filtered.length) { el.innerHTML = '<div class="empty">저장된 폴더가 없습니다</div>'; return; }
   const groups = {};
   filtered.forEach(f => {
-    const year = (f.exam_date || '').slice(0,4) || '기타';
+    const year = /^\d{4}/.test(f.exam_date || '') ? f.exam_date.slice(0,4) : '기타';
     if (!groups[year]) groups[year] = [];
     groups[year].push(f);
   });
   const years = Object.keys(groups).sort((a,b) => b.localeCompare(a));
-  const savedOpen = JSON.parse(localStorage.getItem('deliv_folder_year_open') || '{}');
+  let savedOpen = {}; try { savedOpen = JSON.parse(localStorage.getItem('deliv_folder_year_open') || '{}') || {}; } catch (e) {}
   el.innerHTML = years.map(year => {
     const items = groups[year].sort((a,b) => (b.exam_date||'').localeCompare(a.exam_date||''));
     const isOpen = savedOpen[year] !== false;
@@ -267,13 +267,13 @@ function renderFolders() {
           const md = parts.length === 3 ? `${parts[1]}/${parts[2]}` : '';
           return `<div class="venue-item">
             <div class="venue-info">
-              <div class="venue-name">📁 ${f.name}</div>
-              <div class="venue-addr">${md} ${f.exam_type||''} · ${(f.venues||[]).length}개 시험장</div>
+              <div class="venue-name">📁 ${escHtml(f.name)}</div>
+              <div class="venue-addr">${escHtml(md)} ${escHtml(f.exam_type||'')} · ${(f.venues||[]).length}개 시험장</div>
             </div>
             <div class="venue-actions">
-              <button class="btn btn-outline btn-sm" onclick="openFolder('${f.id}')">📂 열기</button>
-              <button class="btn btn-success btn-sm" onclick="exportFolderExcelById('${f.id}')">📊 추출</button>
-              <button class="btn btn-danger btn-sm" onclick="deleteFolder('${f.id}')">🗑</button>
+              <button class="btn btn-outline btn-sm" onclick="openFolder(${jsArg(f.id)})">📂 열기</button>
+              <button class="btn btn-success btn-sm" onclick="exportFolderExcelById(${jsArg(f.id)})">📊 추출</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteFolder(${jsArg(f.id)})">🗑</button>
             </div>
           </div>`;
         }).join('')}
@@ -289,14 +289,15 @@ function toggleFolderYear(year) {
   const isOpen = body.style.display !== 'none';
   body.style.display = isOpen ? 'none' : 'block';
   if (arrow) arrow.textContent = isOpen ? '▶' : '▼';
-  const saved = JSON.parse(localStorage.getItem('deliv_folder_year_open') || '{}');
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem('deliv_folder_year_open') || '{}') || {}; } catch (e) {}
   saved[year] = !isOpen;
   localStorage.setItem('deliv_folder_year_open', JSON.stringify(saved));
 }
 
 async function deleteFolder(id) {
-  if (!confirm('폴더를 삭제할까요?')) return;
-  await sb.from('delivery_folders').delete().eq('id', id);
+  const f = folders.find(x => String(x.id) === String(id));
+  if (!confirm(`'${f ? f.name : ''}' 폴더를 삭제할까요?`)) return;
+  if (dbFail(await sb.from('delivery_folders').delete().eq('id', id), '삭제')) return;
   showToast('🗑 삭제됐어요');
   loadFolders();
 }
@@ -395,8 +396,8 @@ function renderFolderVenueList() {
       </div>
       <div style="display:flex;align-items:center;gap:.4rem;flex-shrink:0">
         <span style="font-size:.72rem;color:var(--text-muted)">수량</span>
-        <input type="number" class="qty-input" value="${v.qty}" min="1" max="20" onchange="updateFolderVenueQty('${v._key}', this.value)">
-        <button class="btn btn-danger btn-sm" onclick="removeVenueFromFolder('${v._key}')">✕</button>
+        <input type="number" class="qty-input" value="${escHtml(v.qty)}" min="1" max="20" onchange="updateFolderVenueQty(${jsArg(v._key)}, this.value)">
+        <button class="btn btn-danger btn-sm" onclick="removeVenueFromFolder(${jsArg(v._key)})">✕</button>
       </div>
     </div>`).join('');
 }
@@ -483,11 +484,13 @@ function buildDeliveryExcel(date, type, venueRows) {
 }
 
 async function recordDeliveryHistory(date, type, venueRows) {
-  await sb.from('delivery_orders').insert({
+  const { error } = await sb.from('delivery_orders').insert({
     user_id: currentUser.id,
     exam_date: date, exam_type: type, cert: '',
     venues: venueRows.map(v => ({ name: v.name }))
   });
+  if (error) { console.error(error); showToast('⚠️ 엑셀은 받았지만 발송 이력 저장은 실패했어요 — ' + sqlHint(error), 5000); return false; }
+  return true;
 }
 
 async function exportFolderExcel() {
@@ -496,8 +499,7 @@ async function exportFolderExcel() {
   const type = document.getElementById('folder-type-input').value;
   if (!date) { showToast('⚠️ 시험 날짜를 선택해주세요'); return; }
   buildDeliveryExcel(date, type, folderDraftVenues);
-  await recordDeliveryHistory(date, type, folderDraftVenues);
-  showToast('✅ 엑셀 파일이 다운로드됐어요!');
+  if (await recordDeliveryHistory(date, type, folderDraftVenues)) showToast('✅ 엑셀 파일이 다운로드됐어요!');
 }
 
 async function exportFolderExcelById(id) {
@@ -505,8 +507,7 @@ async function exportFolderExcelById(id) {
   if (!f) return;
   if (!f.venues || !f.venues.length) { showToast('⚠️ 담긴 시험장이 없습니다'); return; }
   buildDeliveryExcel(f.exam_date, f.exam_type, f.venues);
-  await recordDeliveryHistory(f.exam_date, f.exam_type, f.venues);
-  showToast('✅ 엑셀 파일이 다운로드됐어요!');
+  if (await recordDeliveryHistory(f.exam_date, f.exam_type, f.venues)) showToast('✅ 엑셀 파일이 다운로드됐어요!');
 }
 
 // ---------- 시험장 관리: 검색 / 지역 / 정렬 / 더 보기 ----------
@@ -714,22 +715,23 @@ async function deleteVenue(id) {
 }
 
 async function loadDeliveryHistory() {
-  const { data } = await sb.from('delivery_orders').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false });
+  const { data, error } = await sb.from('delivery_orders').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false });
   const el = document.getElementById('delivery-history');
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패 — ${escHtml(sqlHint(error))}</div>`; return; }
   if (!data || !data.length) { el.innerHTML = '<div class="empty">발송 이력이 없습니다</div>'; return; }
   const days = ['일','월','화','수','목','금','토'];
   el.innerHTML = data.map(d => {
-    const [y,m,day] = d.exam_date.split('-');
-    const dow = days[new Date(d.exam_date).getDay()];
+    const [y,m,day] = String(d.exam_date || '').split('-');
+    const dow = d.exam_date ? days[ymdToDate(d.exam_date).getDay()] : '';
     const createdAt = new Date(d.created_at);
     return `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:.7rem;">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem">
         <div style="flex:1;min-width:0">
-          <div style="font-size:.85rem;font-weight:600;margin-bottom:.4rem">${y}년 ${m}월 ${day}일 (${dow}) ${d.exam_type}</div>
+          <div style="font-size:.85rem;font-weight:600;margin-bottom:.4rem">${y}년 ${m}월 ${day}일 (${dow}) ${escHtml(d.exam_type || '')}</div>
           <div style="font-size:.75rem;color:var(--text-muted);margin-bottom:.5rem">${(d.venues||[]).length}개 시험장 · ${createdAt.toLocaleDateString('ko-KR')} 생성</div>
-          <div style="font-size:.78rem;color:var(--text-muted)">${(d.venues||[]).map(v=>v.name).join(', ')}</div>
+          <div style="font-size:.78rem;color:var(--text-muted)">${escHtml((d.venues||[]).map(v=>v.name).join(', '))}</div>
         </div>
-        <button class="btn btn-danger btn-sm" onclick="deleteDelivery('${d.id}')" style="flex-shrink:0;padding:.25rem .5rem">🗑</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteDelivery(${jsArg(d.id)})" style="flex-shrink:0;padding:.25rem .5rem">🗑</button>
       </div>
     </div>`;
   }).join('');
@@ -737,7 +739,7 @@ async function loadDeliveryHistory() {
 
 async function deleteDelivery(id) {
   if (!confirm('발송 이력을 삭제할까요?')) return;
-  await sb.from('delivery_orders').delete().eq('id', id);
+  if (dbFail(await sb.from('delivery_orders').delete().eq('id', id), '삭제')) return;
   showToast('🗑 삭제됐어요');
   loadDeliveryHistory();
 }

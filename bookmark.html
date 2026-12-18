@@ -54,30 +54,31 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 async function loadBookmarks() {
-  const { data } = await sb.from('bookmarks').select('*').eq('user_id', currentUser.id).order('category').order('sort_order');
+  const { data, error } = await sb.from('bookmarks').select('*').eq('user_id', currentUser.id).order('category').order('sort_order');
   const el = document.getElementById('bm-list');
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패 — ${escHtml(sqlHint(error))}</div>`; return; }
   if (!data || !data.length) { el.innerHTML = '<div class="empty">북마크가 없습니다. 위에서 추가해보세요!</div>'; return; }
   const groups = {};
-  data.forEach(b => { if (!groups[b.category]) groups[b.category] = []; groups[b.category].push(b); });
-  const savedOpen = JSON.parse(localStorage.getItem('bm_open') || '{}');
-  el.innerHTML = Object.entries(groups).map(([cat, items]) => {
+  data.forEach(b => { const c = b.category || '기타'; if (!groups[c]) groups[c] = []; groups[c].push(b); });
+  let savedOpen = {}; try { savedOpen = JSON.parse(localStorage.getItem('bm_open') || '{}') || {}; } catch (e) {}
+  el.innerHTML = Object.entries(groups).map(([cat, items], gi) => {
     const isOpen = savedOpen[cat] !== false; // 기본 펼침
-    const catId = 'cat_' + cat.replace(/\s/g,'_');
+    const catId = 'cat_' + gi;
     return `<div class="cat-section">
-      <div class="cat-toggle" onclick="toggleCat('${catId}','${cat}')">
-        <span>${cat} <span class="cat-count">${items.length}개</span></span>
+      <div class="cat-toggle" onclick="toggleCat('${catId}',${jsArg(cat)})">
+        <span>${escHtml(cat)} <span class="cat-count">${items.length}개</span></span>
         <span class="cat-arrow" id="arrow_${catId}">${isOpen ? '▼' : '▶'}</span>
       </div>
       <div class="cat-body" id="${catId}" style="display:${isOpen ? 'block' : 'none'}">
         <div class="bm-grid">
           ${items.map(b => `
             <div class="bm-item">
-              <div class="bm-title">${b.title}</div>
-              <div class="bm-url">${b.url}</div>
+              <div class="bm-title">${escHtml(b.title)}</div>
+              <div class="bm-url">${escHtml(b.url)}</div>
               <div class="bm-actions">
-                <a href="${b.url}" target="_blank" class="btn btn-success btn-sm" style="flex:1;justify-content:center;text-decoration:none">🔗 열기</a>
-                <button class="btn btn-outline btn-sm" onclick="editBm('${b.id}')">✏️</button>
-                <button class="btn btn-danger btn-sm" onclick="deleteBm('${b.id}')">🗑</button>
+                <a href="${escHtml(safeUrl(b.url))}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm" style="flex:1;justify-content:center;text-decoration:none">🔗 열기</a>
+                <button class="btn btn-outline btn-sm" onclick="editBm(${jsArg(b.id)})">✏️</button>
+                <button class="btn btn-danger btn-sm" onclick="deleteBm(${jsArg(b.id)})">🗑</button>
               </div>
             </div>`).join('')}
         </div>
@@ -94,9 +95,11 @@ function toggleCat(id, cat) {
   body.style.display = isOpen ? 'none' : 'block';
   if (arrow) arrow.textContent = isOpen ? '▶' : '▼';
   // 상태 저장
-  const saved = JSON.parse(localStorage.getItem('bm_open') || '{}');
-  saved[cat] = !isOpen;
-  localStorage.setItem('bm_open', JSON.stringify(saved));
+  try {
+    const saved = JSON.parse(localStorage.getItem('bm_open') || '{}') || {};
+    saved[cat] = !isOpen;
+    localStorage.setItem('bm_open', JSON.stringify(saved));
+  } catch (e) {}
 }
 
 async function saveBm() {
@@ -105,12 +108,14 @@ async function saveBm() {
   const category = document.getElementById('bm-category').value.trim() || '기타';
   const editId = document.getElementById('bm-edit-id').value;
   if (!title || !url) { showToast('⚠️ 이름과 URL을 입력해주세요'); return; }
+  if (safeUrl(url) === '#') { showToast('⚠️ http:// 또는 https:// 로 시작하는 주소만 넣을 수 있어요'); return; }
+  const res = editId
+    ? await sb.from('bookmarks').update({ title, url, category }).eq('id', editId)
+    : await sb.from('bookmarks').insert({ user_id: currentUser.id, title, url, category });
+  if (dbFail(res, '저장')) return;
   if (editId) {
-    await sb.from('bookmarks').update({ title, url, category }).eq('id', editId);
     document.getElementById('bm-edit-id').value = '';
     document.getElementById('bm-form-title').textContent = '북마크 추가';
-  } else {
-    await sb.from('bookmarks').insert({ user_id: currentUser.id, title, url, category });
   }
   ['bm-title','bm-url','bm-category'].forEach(id => document.getElementById(id).value = '');
   showToast('✅ 저장됐어요!');
@@ -130,7 +135,7 @@ async function editBm(id) {
 
 async function deleteBm(id) {
   if (!confirm('삭제할까요?')) return;
-  await sb.from('bookmarks').delete().eq('id', id);
+  if (dbFail(await sb.from('bookmarks').delete().eq('id', id), '삭제')) return;
   showToast('🗑 삭제됐어요');
   loadBookmarks();
 }

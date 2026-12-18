@@ -21,7 +21,7 @@
 .comp-date{font-size:.78rem;color:var(--text-muted);}
 .comp-cert{font-size:.78rem;font-weight:600;}
 .comp-type{font-size:.78rem;color:var(--text-muted);}
-.comp-content{font-size:.84rem;line-height:1.6;color:var(--text-muted);margin-bottom:.6rem;}
+.comp-content{font-size:.84rem;line-height:1.6;color:var(--text-muted);margin-bottom:.6rem;white-space:pre-wrap;word-break:break-word;}
 .comp-actions{display:flex;gap:.4rem;flex-wrap:wrap;}
 .month-nav{display:flex;align-items:center;gap:.8rem;margin-bottom:1rem;}
 .month-nav button{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:.4rem .8rem;color:var(--text);cursor:pointer;font-family:inherit;font-size:.85rem;}
@@ -49,6 +49,8 @@
             <option value="네트워크관리사">네트워크관리사</option>
             <option value="지능형홈관리사">지능형홈관리사</option>
             <option value="영상정보관리사">영상정보관리사</option>
+            <option value="인터넷보안전문가">인터넷보안전문가</option>
+            <option value="모바일로보틱스">모바일로보틱스</option>
             <option value="기타">기타</option>
           </select>
         </div>
@@ -90,6 +92,8 @@
         <option value="네트워크관리사">네트워크관리사</option>
         <option value="지능형홈관리사">지능형홈관리사</option>
         <option value="영상정보관리사">영상정보관리사</option>
+        <option value="인터넷보안전문가">인터넷보안전문가</option>
+        <option value="모바일로보틱스">모바일로보틱스</option>
         <option value="기타">기타</option>
       </select>
       <select id="filter-status" onchange="loadComplaints()">
@@ -127,8 +131,9 @@ async function loadComplaints() {
   let query = sb.from('complaints').select('*').eq('user_id', currentUser.id).like('date', `${y}-${m}%`).order('date', { ascending: false });
   if (cert) query = query.eq('cert', cert);
   if (status) query = query.eq('status', status);
-  const { data } = await query;
+  const { data, error } = await query;
   const el = document.getElementById('complaint-list');
+  if (error) { el.innerHTML = `<div class="empty" style="color:var(--danger)">⚠️ 불러오기 실패 — ${escHtml(sqlHint(error))}</div>`; return; }
 
   // 통계
   const { data: all } = await sb.from('complaints').select('*').eq('user_id', currentUser.id).like('date', `${y}-${m}%`);
@@ -144,21 +149,21 @@ async function loadComplaints() {
   const days = ['일','월','화','수','목','금','토'];
   el.innerHTML = data.map(c => {
     const [y,m,d] = c.date.split('-');
-    const dow = days[new Date(c.date).getDay()];
+    const dow = days[ymdToDate(c.date).getDay()];
     return `<div class="comp-item">
       <div class="comp-header">
         <span class="comp-date">📅 ${y}.${m}.${d}(${dow})</span>
-        <span class="comp-cert">${c.cert}</span>
-        <span class="comp-type">${c.type}</span>
-        <span class="status-badge status-${c.status}">${c.status}</span>
+        <span class="comp-cert">${escHtml(c.cert)}</span>
+        <span class="comp-type">${escHtml(c.type)}</span>
+        <span class="status-badge status-${escHtml(c.status)}">${escHtml(c.status)}</span>
       </div>
-      ${c.content ? `<div class="comp-content">${c.content}</div>` : ''}
+      ${c.content ? `<div class="comp-content">${escHtml(c.content)}</div>` : ''}
       <div class="comp-actions">
-        <button class="btn btn-outline btn-sm" onclick="changeStatus('${c.id}','접수')">접수</button>
-        <button class="btn btn-outline btn-sm" onclick="changeStatus('${c.id}','처리중')">처리중</button>
-        <button class="btn btn-success btn-sm" onclick="changeStatus('${c.id}','완료')">완료</button>
-        <button class="btn btn-outline btn-sm" onclick="editComplaint('${c.id}')">✏️</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteComplaint('${c.id}')">🗑</button>
+        <button class="btn btn-outline btn-sm" onclick="changeStatus(${jsArg(c.id)},'접수')">접수</button>
+        <button class="btn btn-outline btn-sm" onclick="changeStatus(${jsArg(c.id)},'처리중')">처리중</button>
+        <button class="btn btn-success btn-sm" onclick="changeStatus(${jsArg(c.id)},'완료')">완료</button>
+        <button class="btn btn-outline btn-sm" onclick="editComplaint(${jsArg(c.id)})">✏️</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteComplaint(${jsArg(c.id)})">🗑</button>
       </div>
     </div>`;
   }).join('');
@@ -172,28 +177,31 @@ async function saveComplaint() {
   const content = document.getElementById('comp-content').value.trim();
   const editId = document.getElementById('comp-edit-id').value;
   if (!date) { showToast('⚠️ 날짜를 입력해주세요'); return; }
+  const res = editId
+    ? await sb.from('complaints').update({ date, cert, type, status, content }).eq('id', editId)
+    : await sb.from('complaints').insert({ user_id: currentUser.id, date, cert, type, status, content });
+  if (dbFail(res, '저장')) return;
   if (editId) {
-    await sb.from('complaints').update({ date, cert, type, status, content }).eq('id', editId);
     document.getElementById('comp-edit-id').value = '';
     document.getElementById('comp-form-title').textContent = '민원 접수';
-  } else {
-    await sb.from('complaints').insert({ user_id: currentUser.id, date, cert, type, status, content });
   }
   document.getElementById('comp-content').value = '';
   showToast('✅ 저장됐어요!'); loadComplaints();
 }
 
 async function changeStatus(id, status) {
-  await sb.from('complaints').update({ status }).eq('id', id);
+  if (dbFail(await sb.from('complaints').update({ status }).eq('id', id), '상태 변경')) return;
   showToast(`✅ ${status}으로 변경됐어요`); loadComplaints();
 }
 
 async function editComplaint(id) {
-  const { data } = await sb.from('complaints').select('*').eq('id', id).single();
-  if (!data) return;
+  const { data, error } = await sb.from('complaints').select('*').eq('id', id).single();
+  if (dbFail({ error }, '불러오기') || !data) return;
   document.getElementById('comp-edit-id').value = data.id;
   document.getElementById('comp-date').value = data.date;
-  document.getElementById('comp-cert').value = data.cert;
+  const certSel = document.getElementById('comp-cert');
+  if (data.cert && ![...certSel.options].some(o => o.value === data.cert)) certSel.add(new Option(data.cert, data.cert));
+  certSel.value = data.cert;
   document.getElementById('comp-type').value = data.type;
   document.getElementById('comp-status').value = data.status;
   document.getElementById('comp-content').value = data.content || '';
@@ -203,7 +211,7 @@ async function editComplaint(id) {
 
 async function deleteComplaint(id) {
   if (!confirm('삭제할까요?')) return;
-  await sb.from('complaints').delete().eq('id', id);
+  if (dbFail(await sb.from('complaints').delete().eq('id', id), '삭제')) return;
   showToast('🗑 삭제됐어요'); loadComplaints();
 }
 </script>
