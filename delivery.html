@@ -19,6 +19,19 @@
 .venue-addr{font-size:.72rem;color:var(--text-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .venue-actions{display:flex;gap:.35rem;flex-shrink:0;}
 /* 시험장 관리: 검색 · 지역 칩 · 정렬 · 접는 입력 폼 */
+/* 주소 검색 (카카오 우편번호) */
+.addr-row{display:flex;gap:.5rem;align-items:stretch;}
+.addr-row input{flex:1;min-width:0;margin:0;}
+.addr-row .btn{width:auto;margin:0;flex-shrink:0;white-space:nowrap;}
+.zip-overlay{display:none;position:fixed;inset:0;z-index:450;background:rgba(1,4,9,.6);align-items:center;justify-content:center;padding:1rem;}
+.zip-overlay.open{display:flex;}
+.zip-box{width:100%;max-width:520px;height:min(560px,86vh);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;}
+.zip-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.6rem .6rem .6rem 1rem;border-bottom:1px solid var(--border);}
+.zip-head h2{margin:0;font-size:1rem;}
+.zip-head .icon-btn{width:44px;height:44px;}
+#zip-embed{flex:1;min-height:0;background:#fff;}
+.zip-msg{padding:1.2rem 1rem;font-size:.86rem;line-height:1.7;color:var(--text-muted);}
+@media(max-width:767px){.zip-overlay{padding:0;align-items:stretch;}.zip-box{max-width:none;height:100%;border-radius:0;border:none;padding-top:env(safe-area-inset-top);}}
 .venue-form-head{display:flex;justify-content:space-between;align-items:center;gap:.6rem;}
 .venue-form-head h2{margin:0;}
 #venue-form-body{margin-top:1rem;}
@@ -132,9 +145,11 @@
           <input type="hidden" id="venue-edit-id">
           <div class="form-row" style="flex-wrap:wrap">
             <div class="form-group" style="flex:2;min-width:200px"><label for="venue-name">기관명</label><input type="text" id="venue-name" placeholder="예: 선린인터넷고등학교(1)"></div>
-            <div class="form-group" style="flex:1;min-width:120px"><label for="venue-zipcode">우편번호</label><input type="text" id="venue-zipcode" placeholder="예: 04314"></div>
+            <div class="form-group" style="flex:1;min-width:160px"><label for="venue-zipcode">우편번호</label>
+              <div class="addr-row"><input type="text" id="venue-zipcode" placeholder="예: 04314" inputmode="numeric"><button type="button" class="btn btn-outline" onclick="openZipSearch()">🔍 주소 검색</button></div></div>
           </div>
-          <div class="form-group"><label for="venue-address">주소</label><input type="text" id="venue-address" placeholder="전체 주소 입력"></div>
+          <div class="form-group"><label for="venue-address">주소</label><input type="text" id="venue-address" placeholder="주소 검색을 누르거나 직접 입력"></div>
+          <div class="form-group"><label for="venue-address2">상세주소</label><input type="text" id="venue-address2" placeholder="동·층·호수 등 (주소 뒤에 붙어서 저장돼요)"></div>
           <div class="form-row" style="flex-wrap:wrap">
             <div class="form-group" style="min-width:calc(50% - .3rem)"><label for="venue-manager">담당자</label><input type="text" id="venue-manager" placeholder="담당자명"></div>
             <div class="form-group" style="min-width:calc(50% - .3rem)"><label for="venue-phone">연락처</label><input type="text" id="venue-phone" placeholder="010-0000-0000"></div>
@@ -168,6 +183,13 @@
     </div>
   </div>
 </div>
+<div class="zip-overlay" id="zip-overlay" onclick="if(event.target===this)closeZipSearch()">
+  <div class="zip-box" role="dialog" aria-modal="true" aria-labelledby="zip-title">
+    <div class="zip-head"><h2 id="zip-title">주소 검색</h2><button type="button" class="icon-btn" onclick="closeZipSearch()" aria-label="주소 검색 닫기">✕</button></div>
+    <div id="zip-embed"></div>
+  </div>
+</div>
+
 <script>
 let venues = [];
 let folders = [];
@@ -185,7 +207,19 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-document.addEventListener('click', e => { if (e.target.id === 'folder-modal') closeFolderModal(); });
+// 폴더 창은 바깥을 눌러도 닫히지 않음 (입력하다가 실수로 날아가는 것 방지). ✕ 또는 Esc 로만 닫힘
+let folderSnapshot = '';
+function folderState() {
+  return JSON.stringify([document.getElementById('folder-name-input').value, document.getElementById('folder-date-input').value, document.getElementById('folder-type-input').value,
+    folderDraftVenues.map(({ _key, ...rest }) => rest)]);
+}
+function markFolderClean() { folderSnapshot = folderState(); }
+function isFolderOpen() { return document.getElementById('folder-modal').style.display === 'flex'; }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.isComposing) return;
+  if (document.getElementById('zip-overlay').classList.contains('open')) { e.preventDefault(); closeZipSearch(); return; }
+  if (isFolderOpen()) { e.preventDefault(); closeFolderModal(); }
+});
 
 function switchDelivTab(id) {
   document.querySelectorAll('.tab-btn').forEach((t,i) => t.classList.toggle('active', ['folders','venues','history'][i] === id));
@@ -281,6 +315,7 @@ function openNewFolderModal() {
   renderFolderVenueSearch();
   renderFolderVenueList();
   document.getElementById('folder-modal').style.display = 'flex';
+  markFolderClean();
 }
 
 function openFolder(id) {
@@ -297,9 +332,12 @@ function openFolder(id) {
   renderFolderVenueSearch();
   renderFolderVenueList();
   document.getElementById('folder-modal').style.display = 'flex';
+  markFolderClean();
 }
 
-function closeFolderModal() {
+function closeFolderModal(force) {
+  if (!isFolderOpen()) return;
+  if (force !== true && folderState() !== folderSnapshot && !confirm('저장하지 않은 변경이 있어요. 저장하지 않고 닫을까요?')) return;
   document.getElementById('folder-modal').style.display = 'none';
 }
 
@@ -391,12 +429,16 @@ async function saveFolderData() {
     name, exam_date: date, exam_type: type,
     venues: folderDraftVenues.map(({_key, ...rest}) => rest)
   };
+  let error = null;
   if (editingFolderId) {
-    await sb.from('delivery_folders').update(payload).eq('id', editingFolderId);
+    ({ error } = await sb.from('delivery_folders').update(payload).eq('id', editingFolderId));
   } else {
-    const { data } = await sb.from('delivery_folders').insert(payload).select().single();
-    editingFolderId = data?.id || null;
+    const res = await sb.from('delivery_folders').insert(payload).select().single();
+    error = res.error;
+    if (!error) editingFolderId = res.data?.id || null;
   }
+  if (error) { showToast('⚠️ 저장하지 못했어요. 다시 시도해 주세요'); return; }
+  markFolderClean();
   showToast('✅ 폴더가 저장됐어요!');
   await loadFolders();
 }
@@ -557,7 +599,7 @@ function toggleVenueForm(force) {
   if (open && !document.getElementById('venue-edit-id').value) document.getElementById('venue-name').focus({ preventScroll: true });
 }
 function resetVenueForm() {
-  ['venue-name', 'venue-address', 'venue-zipcode', 'venue-manager', 'venue-phone', 'venue-note', 'venue-edit-id'].forEach(id => document.getElementById(id).value = '');
+  ['venue-name', 'venue-address', 'venue-address2', 'venue-zipcode', 'venue-manager', 'venue-phone', 'venue-note', 'venue-edit-id'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('venue-form-title').textContent = '시험장 추가';
 }
 
@@ -567,9 +609,68 @@ async function loadVenueList() {
   renderVenueList();
 }
 
+// ---------- 주소 검색 (카카오 우편번호 서비스: 무료, 키 필요 없음) ----------
+const ZIP_SRC = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+let zipLoading = null, zipReturnFocus = null;
+function loadZipScript() {
+  if (window.daum && window.daum.Postcode) return Promise.resolve();
+  if (zipLoading) return zipLoading;
+  zipLoading = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = ZIP_SRC; sc.async = true;
+    const t = setTimeout(() => rej(new Error('timeout')), 10000);
+    sc.onload = () => { clearTimeout(t); (window.daum && window.daum.Postcode) ? res() : rej(new Error('no daum')); };
+    sc.onerror = () => { clearTimeout(t); rej(new Error('load error')); };
+    document.head.appendChild(sc);
+  }).catch(e => { zipLoading = null; throw e; });
+  return zipLoading;
+}
+async function openZipSearch() {
+  const ov = document.getElementById('zip-overlay'), box = document.getElementById('zip-embed');
+  zipReturnFocus = document.activeElement;
+  box.innerHTML = '<div class="zip-msg">주소 검색을 불러오는 중...</div>';
+  ov.classList.add('open'); document.body.style.overflow = 'hidden';
+  ov.querySelector('.icon-btn').focus({ preventScroll: true });
+  try { await loadZipScript(); }
+  catch (e) {
+    box.innerHTML = '<div class="zip-msg">주소 검색을 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.<br>그동안은 주소를 직접 입력해도 돼요.</div>';
+    return;
+  }
+  if (!ov.classList.contains('open')) return;                     // 불러오는 사이에 닫았으면 그만
+  box.innerHTML = '';
+  const q = document.getElementById('venue-address').value.trim();
+  new daum.Postcode({
+    width: '100%', height: '100%',
+    oncomplete: data => {
+      const road = data.userSelectedType === 'J' ? data.jibunAddress : (data.roadAddress || data.address);
+      let extra = '';                                                // 도로명 주소일 때 동 이름·건물명을 괄호로 (우체국 표기와 같은 방식)
+      if (data.userSelectedType !== 'J') {
+        const parts = [];
+        if (data.bname && /[동로가]$/.test(data.bname)) parts.push(data.bname);
+        if (data.buildingName && data.apartment === 'Y') parts.push(data.buildingName);
+        if (parts.length) extra = ` (${parts.join(', ')})`;
+      }
+      document.getElementById('venue-zipcode').value = data.zonecode || '';
+      document.getElementById('venue-address').value = (road || '') + extra;
+      document.getElementById('venue-address2').value = '';
+      closeZipSearch(true);
+      document.getElementById('venue-address2').focus();
+      showToast('📮 주소를 넣었어요. 상세주소를 입력해 주세요');
+    }
+  }).embed(box, { q, autoClose: false });
+}
+function closeZipSearch(keepFocus) {
+  const ov = document.getElementById('zip-overlay');
+  if (!ov.classList.contains('open')) return;
+  ov.classList.remove('open'); document.body.style.overflow = '';
+  document.getElementById('zip-embed').innerHTML = '';
+  if (keepFocus !== true && zipReturnFocus && zipReturnFocus.focus) zipReturnFocus.focus({ preventScroll: true });
+}
+
 async function saveVenue() {
   const name = document.getElementById('venue-name').value.trim();
-  const address = document.getElementById('venue-address').value.trim();
+  const detail = document.getElementById('venue-address2').value.trim();
+  const address = [document.getElementById('venue-address').value.trim(), detail].filter(Boolean).join(' ');
   const zipcode = document.getElementById('venue-zipcode').value.trim();
   const manager = document.getElementById('venue-manager').value.trim();
   const phone = document.getElementById('venue-phone').value.trim();
@@ -594,6 +695,7 @@ function editVenue(id) {
   document.getElementById('venue-name').value = v.name || '';
   document.getElementById('venue-address').value = v.address || '';
   document.getElementById('venue-zipcode').value = v.zipcode || '';
+  document.getElementById('venue-address2').value = '';
   document.getElementById('venue-manager').value = v.manager || '';
   document.getElementById('venue-phone').value = v.phone || '';
   document.getElementById('venue-note').value = v.note || '';
